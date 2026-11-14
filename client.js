@@ -153,7 +153,7 @@ window.__ModuleLoader__.load({
               style: styles.name,
               children: `${entry.name ?? 'plugin'}${entry.version ? `@${entry.version}` : ''}`,
             }),
-            h('span', { style: styles.mode, children: `· ${entry.mode === 'new' ? 'new' : 'update'}` }),
+            h('span', { style: styles.mode, children: entry.mode === 'new' ? 'new' : 'update' }),
           ),
           entry.state === 'failed'
             ? h('div', { style: styles.meta, children: text('Verification failed', '校验失败') })
