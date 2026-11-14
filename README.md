@@ -56,7 +56,7 @@ live in.
 
 ## The sidebar entry
 
-A **Safe installs** row in the left sidebar carries a yellow dot while an install
+A **Restart queue** row in the left sidebar carries a yellow dot while an install
 is waiting for a restart. Its panel shows the package, version and next step, plus
 **Roll back**, which restores the backup and the previous selection. The row reads
 a loopback-only host route; it never touches session data.
@@ -73,8 +73,8 @@ Restart DSH and refresh the page for the sidebar row.
 
 ## Limits
 
-- One pending install per profile; a second call is refused until the first is
-  verified or rolled back.
+- Several installs can queue up; each keeps its own backup. A second install of
+  the same package is refused until the first is verified or rolled back.
 - Install scripts are skipped unless `runScripts: true`.
 - A new bundle row is written live (see the trade-off above).
 - No registry version listing, no enable/disable, no removal — use

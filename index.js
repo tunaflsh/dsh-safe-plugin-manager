@@ -10,7 +10,6 @@
  * @module dsh-safe-plugin-manager
  */
 
-import { readJson } from './lib/paths.js'
 import {
   plan,
   profileFromDir,
@@ -99,22 +98,41 @@ function isLoopback(request) {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
 }
 
-/** The card only needs the summary, not backups or journal. */
+function readBody(request, limit = 64 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+    request.on('data', (chunk) => {
+      size += chunk.length
+      if (size > limit) {
+        reject(new Error('request body too large'))
+        request.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    request.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    request.on('error', reject)
+  })
+}
+
+/** The panel only needs the summary, not backups or journal. */
 function cardStatus(snapshot) {
-  const marker = snapshot.marker
-  if (!marker) return { pending: null }
+  const keep = ['restart-required', 'failed']
   return {
-    pending: {
-      id: marker.id,
-      state: marker.state,
-      name: marker.package?.name,
-      version: marker.package?.version,
-      mode: marker.mode,
-      selectionAdded: marker.selectionAdded === true,
-      updatedAt: marker.updatedAt,
-      reason: marker.reason ?? '',
-      verification: marker.verification ?? null,
-    },
+    entries: (snapshot.entries ?? [])
+      .filter((entry) => keep.includes(entry.state))
+      .map((entry) => ({
+        id: entry.id,
+        state: entry.state,
+        name: entry.package?.name,
+        version: entry.package?.version,
+        mode: entry.mode,
+        selectionAdded: entry.selectionAdded === true,
+        updatedAt: entry.updatedAt,
+        reason: entry.reason ?? '',
+        verification: entry.verification ?? null,
+      })),
   }
 }
 
@@ -125,24 +143,21 @@ export function apply(ctx, rawConfig) {
 
   const profile = profileFromDir(pc.dir, { name: pc.name, patchPath: pc.patchPath })
   profile.packageManager = pc.packageManager
+  /* Installs recorded before this value belong to this start; later ones wait
+   * for the next one. */
+  const processStartedAt = Date.now() - Math.round(process.uptime() * 1000)
 
   /* Verify a pending install once the composition has settled. */
   ctx.inject(['pluginManager'], (managerCtx) => {
     managerCtx.effect(() => {
       const timer = setTimeout(async () => {
         try {
-          const marker = await readJson(profile.paths.marker)
-          if (!marker || marker.state !== 'restart-required') return
-          /* Only an install recorded before this host started is awaiting this
-           * start. One written while this process runs belongs to the next
-           * start, not this one (a live install can even reload this plugin). */
-          const processStartedAt = Date.now() - Math.round(process.uptime() * 1000)
-          if (!(Date.parse(marker.createdAt) < processStartedAt)) return
           const bundles = await managerCtx.pluginManager.listBundles().catch(() => undefined)
           await verify(profile, {
             bundles,
             startedBundles: pc.startedBundles,
             actor: { source: 'startup' },
+            since: processStartedAt,
           })
         } catch (error) {
           managerCtx.logger?.warn?.(`dsh-safe-plugin-manager: verification failed: ${String(error?.message ?? error)}`)
@@ -178,8 +193,17 @@ export function apply(ctx, rawConfig) {
           handler: async (request, response) => {
             if (request.method !== 'POST') return sendJson(response, 405, { ok: false, error: 'method not allowed' })
             if (!isLoopback(request)) return sendJson(response, 403, { ok: false, error: 'loopback only' })
+            let body = {}
             try {
-              const result = await rollback(profile, {})
+              const raw = await readBody(request)
+              if (raw.trim() !== '') body = JSON.parse(raw)
+            } catch (error) {
+              return sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
+            }
+            try {
+              const result = await rollback(profile, {
+                id: typeof body?.id === 'string' && body.id !== '' ? body.id : undefined,
+              })
               sendJson(response, 200, { ok: true, result })
             } catch (error) {
               sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
@@ -210,7 +234,7 @@ export function apply(ctx, rawConfig) {
           + 'code or a new bundle must not be relied on until DSH restarts; link:/portal: sources are out of scope. '
           + 'The package is written dependency-only first (no live recomposition), then a new bundle is appended to '
           + 'the profile selection. The call backs up the profile and package, records a pending restart, and returns '
-          + 'the next step; the pending card shows it until the next start verifies it. Every call requires approval. '
+          + 'the next step; the sidebar row shows it until the next start verifies it. Every call requires approval. '
           + 'dryRun returns the plan without writing or downloading.',
         parameters: {
           type: 'object',

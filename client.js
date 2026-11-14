@@ -1,9 +1,9 @@
 /**
  * dsh-safe-plugin-manager — client half.
  *
- * A left-sidebar entry with a status dot and a panel. The dot appears while an
- * install is waiting for a restart; the panel shows what is pending and offers
- * the one recovery action that works while DSH runs: roll back.
+ * A "Restart queue" row in the left sidebar. Its icon carries a dot while an
+ * install waits for a restart (red if verification failed), and its panel lists
+ * every pending install with its own Roll back action.
  */
 
 window.__ModuleLoader__.load({
@@ -15,70 +15,84 @@ window.__ModuleLoader__.load({
     const SLOT_ID = 'safe-install'
     const zh = () => (navigator.language || '').toLowerCase().startsWith('zh')
     const text = (en, cn) => (zh() ? cn : en)
-
     const POLL_MS = 15_000
 
-    function usePending() {
-      const [pending, setPending] = React.useState(null)
-      React.useEffect(() => {
-        let alive = true
-        const load = async () => {
-          try {
-            const response = await fetch('safe-install/status', { headers: { accept: 'application/json' } })
-            if (!response.ok) return
-            const body = await response.json()
-            if (alive) setPending(body?.pending ?? null)
-          } catch {
-            /* the host may be restarting; keep the last state */
-          }
-        }
-        void load()
-        const timer = setInterval(load, POLL_MS)
-        return () => {
-          alive = false
-          clearInterval(timer)
+    function useEntries() {
+      const [entries, setEntries] = React.useState([])
+      const load = React.useCallback(async () => {
+        try {
+          const response = await fetch('safe-install/status', { headers: { accept: 'application/json' } })
+          if (!response.ok) return
+          const body = await response.json()
+          setEntries(Array.isArray(body?.entries) ? body.entries : [])
+        } catch {
+          /* the host may be restarting; keep the last state */
         }
       }, [])
-      return pending
+      React.useEffect(() => {
+        void load()
+        const timer = setInterval(load, POLL_MS)
+        return () => clearInterval(timer)
+      }, [load])
+      return [entries, load]
     }
 
-    const waiting = (pending) => pending?.state === 'restart-required'
+    const pending = (entries) => entries.some((entry) => entry.state === 'restart-required')
+    const failed = (entries) => entries.some((entry) => entry.state === 'failed')
 
     const styles = {
       glyph: { position: 'relative', display: 'inline-flex', lineHeight: 0 },
-      dot: {
+      dot: (color) => ({
         position: 'absolute',
         top: '-1px',
         right: '-2px',
         width: '6px',
         height: '6px',
         borderRadius: '50%',
-        background: 'var(--dsw-alias-state-warn-primary)',
-      },
+        background: color,
+      }),
       panel: {
         padding: '28px 32px',
-        maxWidth: '720px',
+        maxWidth: '760px',
         color: 'var(--dsw-alias-label-primary)',
         fontSize: '13px',
         lineHeight: '20px',
       },
-      title: { fontSize: '16px', fontWeight: '600', margin: '0 0 6px' },
-      detail: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 18px' },
-      empty: { color: 'var(--dsw-alias-label-secondary)', padding: '28px 32px', fontSize: '13px' },
+      head: { fontSize: '16px', fontWeight: '600', margin: '0 0 4px' },
+      subhead: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 18px' },
+      list: { listStyle: 'none', padding: 0, margin: 0, borderTop: '1px solid var(--dsw-alias-border-l1)' },
+      row: {
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: '12px',
+        padding: '12px 0',
+        borderBottom: '1px solid var(--dsw-alias-border-l1)',
+      },
+      body: { flex: '1 1 auto', minWidth: 0 },
+      name: { fontWeight: '600' },
+      meta: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' },
+      problems: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px', marginTop: '4px' },
       button: {
+        flex: '0 0 auto',
         border: '1px solid var(--dsw-alias-border-l2)',
         background: 'transparent',
         color: 'var(--dsw-alias-label-primary)',
         borderRadius: '8px',
-        padding: '6px 12px',
-        fontSize: '13px',
+        padding: '4px 10px',
+        fontSize: '12px',
         cursor: 'pointer',
       },
+      empty: { color: 'var(--dsw-alias-label-secondary)', padding: '28px 32px', fontSize: '13px' },
     }
 
     function Glyph(props) {
-      const pending = usePending()
+      const [entries] = useEntries()
       const size = props?.size ?? 16
+      const color = pending(entries)
+        ? 'var(--dsw-alias-state-warn-primary)'
+        : failed(entries)
+          ? 'var(--dsw-alias-state-error-primary)'
+          : null
       return h(
         'span',
         { style: styles.glyph },
@@ -102,46 +116,88 @@ window.__ModuleLoader__.load({
             strokeLinejoin: 'round',
           }),
         ),
-        waiting(pending) ? h('span', { style: styles.dot, 'aria-label': text('Restart pending', '待重启') }) : null,
+        color ? h('span', { style: styles.dot(color), 'aria-label': text('Restart pending', '待重启') }) : null,
       )
     }
 
-    function Panel() {
-      const pending = usePending()
+    function QueueRow({ entry, onRolledBack }) {
       const [busy, setBusy] = React.useState(false)
-
       const rollBack = async () => {
         setBusy(true)
         try {
-          await fetch('safe-install/rollback', { method: 'POST' })
+          await fetch('safe-install/rollback', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: entry.id }),
+          })
+          onRolledBack?.()
         } catch {
-          /* the poll will show the truth */
+          /* the poll shows the truth */
         } finally {
           setBusy(false)
         }
       }
-
-      if (!waiting(pending)) {
-        return h('div', { style: styles.empty }, text('No installs waiting for a restart.', '没有等待重启的安装。'))
-      }
-
-      const label = `${pending.name ?? 'plugin'}${pending.version ? `@${pending.version}` : ''}`
+      const problems = entry.verification?.problems ?? []
       return h(
-        'div',
-        { style: styles.panel },
-        h('h2', { style: styles.title }, text('Restart DSH to finish the install', '重启 DSH 完成安装')),
+        'li',
+        { style: styles.row },
         h(
-          'p',
-          { style: styles.detail },
-          text(
-            `${label} is installed. It activates on the next start; this dot and panel clear once startup verification passes.`,
-            `${label} 已安装，将在下次启动时生效。启动校验通过后，圆点与本面板会消失。`,
-          ),
+          'div',
+          { style: styles.body },
+          h('div', {
+            style: styles.name,
+            children: `${entry.name ?? 'plugin'}${entry.version ? `@${entry.version}` : ''}`,
+          }),
+          h('div', {
+            style: styles.meta,
+            children:
+              entry.state === 'failed'
+                ? text('Verification failed', '校验失败')
+                : entry.mode === 'new'
+                  ? text('New bundle — restart to activate', '新插件 — 重启后生效')
+                  : text('Installed — restart to load the new version', '已安装 — 重启后加载新版本'),
+          }),
+          entry.reason ? h('div', { style: styles.meta, children: entry.reason }) : null,
+          entry.state === 'failed' && problems.length > 0
+            ? h('div', {
+                style: styles.problems,
+                children: problems.map((problem) => problem.message).join('; '),
+              })
+            : null,
         ),
         h(
           'button',
           { type: 'button', style: styles.button, disabled: busy, onClick: rollBack },
           text('Roll back', '回滚'),
+        ),
+      )
+    }
+
+    function Panel() {
+      const [entries, reload] = useEntries()
+
+      if (entries.length === 0) {
+        return h('div', { style: styles.empty }, text('The restart queue is empty.', '重启队列为空。'))
+      }
+
+      return h(
+        'div',
+        { style: styles.panel },
+        h('h2', { style: styles.head }, text('Restart queue', '待重启队列')),
+        h(
+          'p',
+          { style: styles.subhead },
+          text(
+            'Installs below finish on the next DSH start. Roll back one to restore the files and selection captured before it.',
+            '下列安装会在下次启动 DSH 时完成。回滚其中一项可恢复其安装前的文件与选择。',
+          ),
+        ),
+        h(
+          'ul',
+          { style: styles.list },
+          entries.map((entry) =>
+            h(QueueRow, { key: entry.id, entry, onRolledBack: reload }),
+          ),
         ),
       )
     }
@@ -155,7 +211,7 @@ window.__ModuleLoader__.load({
               name: 'sidebar.panellist',
               id: SLOT_ID,
               order: 87,
-              label: () => text('Safe installs', '安全安装'),
+              label: () => text('Restart queue', '待重启队列'),
             },
             Glyph,
           ),
