@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Safe plugin manager",
+    "description": "Agent tool for installing plugin bundles that need a restart — local tarball or package directory, npm, or GitHub — staged without live recomposition and activated on restart.",
+    "detail": "docs/DETAIL.md"
+  }
+}

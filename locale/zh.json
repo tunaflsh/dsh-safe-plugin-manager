@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "安全插件安装器",
+    "description": "需要重启才生效的插件安装工具：本地 tarball 或包目录、npm、GitHub 三种来源，安装期不触发 live recompose，重启后激活。",
+    "detail": "docs/DETAIL.md"
+  }
+}
