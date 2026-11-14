@@ -2,20 +2,18 @@
   "name": "dsh-safe-plugin-manager",
   "version": "0.1.0",
   "private": true,
-  "description": "Agent tool for installing DSH plugins that need a restart: local tarball or package directory, npm, and GitHub sources, staged without live recomposition.",
+  "description": "Agent tool and pending card for DSH plugin installs that need a restart: local tarball or package directory, npm, and GitHub sources.",
   "type": "module",
   "license": "MIT",
   "exports": {
     ".": "./index.js",
+    "./client": "./client.js",
     "./locale/*.json": "./locale/*.json"
-  },
-  "bin": {
-    "dsh-safe-install": "./bin/dsh-safe-install.mjs"
   },
   "files": [
     "index.js",
+    "client.js",
     "lib",
-    "bin",
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
@@ -26,12 +24,17 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "check": "node --check index.js && node --check lib/paths.js && node --check lib/spec.js && node --check lib/installer.js && node --check lib/cli.js && node --check bin/dsh-safe-install.mjs",
+    "check": "node --check index.js && node --check client.js && node --check lib/paths.js && node --check lib/spec.js && node --check lib/installer.js",
     "test": "node --test test/"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
     }
   }
 }

@@ -32,26 +32,26 @@ modules live and defeats the restart boundary.
    recompose for dependency-only manifest changes, so a live DSH keeps running.
 5. The installed package is inspected. On any problem the backup is restored and
    the call fails with the reason.
-6. A marker records `staged` (new bundle) or `restart-required` (existing bundle),
-   plus the package, version, actor and backup.
+6. A new bundle is appended to `dsh.profile.bundles`; a marker records
+   `restart-required`, plus the package, version, actor and backup.
 
-## Activation and rollback
+## The card and rollback
 
-- **Existing bundle**: restart DSH. The next start loads the installed files and
-  the plugin verifies the result.
-- **New bundle**: quit DSH, run `dsh-safe-install activate --profile <dir>`, then
-  start DSH. Activation refuses while the recorded host pid is alive.
-- **Rollback**: quit DSH, run `dsh-safe-install rollback --profile <dir>`. It
-  restores the exact files and package directory from the backup, with or without
-  this plugin loading.
+- The pending card above the composer shows the install until the next start.
+- **Restart**: the plugin verifies the installed version, the bundle state and the
+  bundles this process started with, then records `verified` or `failed`.
+- **Roll back** on the card restores the exact files, package directory and
+  previous selection from the backup. For an update no bundle row changes, so a
+  rollback replaces files only.
 
 ## Limits
 
-- The ordered bundle selection is the only composition field touched, and only by
-  `activate`.
+- The ordered bundle selection is the only composition field touched, and only to
+  append a new bundle — which can start it live through HMR even though the card
+  still asks for a restart.
 - Install scripts are skipped unless `runScripts: true`; some native packages do
   not work until their scripts run.
-- Verification runs after this plugin loads; a host that cannot start leaves the
-  marker in `activated`, and rollback is the recovery.
+- Verification runs after this plugin loads; a host that cannot start keeps the
+  marker and the card, and rollback is the recovery.
 - One pending install per profile.
 - The plugin does not restart DSH, edit session data, or manage registry versions.

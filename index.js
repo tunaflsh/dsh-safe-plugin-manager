@@ -1,29 +1,30 @@
 /**
  * dsh-safe-plugin-manager — host half.
  *
- * Registers one Agent tool, `install_restart_plugin`, for the case the normal
- * `plugin_manager` flow is wrong for: an install whose activation must happen
- * on a restart. The tool stages the package and the manifest dependency, but
- * never changes the ordered bundle selection while DSH runs.
- *
- * It also verifies a staged install on the next start and records the result.
- * Activation and rollback live in the CLI, so they keep working when this
- * plugin cannot load.
+ * One Agent tool, `install_restart_plugin`, for installs that must finish on a
+ * restart, plus the host route the pending card reads. The package is written
+ * dependency-only first (HMR does not recompose for that), then a new bundle is
+ * appended to the selection. The marker keeps the "restart required" state
+ * visible until the next start verifies it.
  *
  * @module dsh-safe-plugin-manager
  */
 
-import { readJson, writeJsonAtomic } from './lib/paths.js'
+import { readJson } from './lib/paths.js'
 import {
   plan,
   profileFromDir,
+  rollback,
   stage,
+  status,
   verify,
 } from './lib/installer.js'
 
 export const name = 'dsh-safe-plugin-manager'
 
 const TOOL = 'install_restart_plugin'
+const ROUTE_STATUS = '/safe-install/status'
+const ROUTE_ROLLBACK = '/safe-install/rollback'
 
 /** @param {Record<string, any> | undefined} raw */
 function normalizeConfig(raw) {
@@ -71,19 +72,50 @@ function renderResult(value) {
   if (value.ok !== true) return `Install refused: ${value.error}`
   if (value.dryRun) {
     const lines = [
-      `Plan: ${value.target.spec} → ${value.name ?? 'unknown package'}${value.problems?.length ? '' : ' (no blocking problems found before download)'}`,
+      `Plan: ${value.target.spec} → ${value.name ?? 'unknown package'}`,
       `Selection: ${value.mode === 'new' ? 'adds a new bundle row' : 'bundle already selected'}`,
     ]
     for (const problem of value.problems ?? []) lines.push(`- ${problem.code}: ${problem.message}`)
     return lines.join('\n')
   }
   const lines = [
-    `Staged ${value.package.name}@${value.package.version} (${value.mode === 'new' ? 'new bundle' : 'update'}).`,
+    `Installed ${value.package.name}@${value.package.version} (${value.mode === 'new' ? 'new bundle' : 'update'}).`,
+    value.nextStep,
   ]
-  if (value.state === 'staged') lines.push(`Restart required. ${value.nextStep}`)
-  else lines.push(`Restart required. ${value.nextStep}`)
   if (value.output) lines.push(`\n${value.output}`)
   return lines.join('\n')
+}
+
+function sendJson(response, statusCode, value) {
+  const body = JSON.stringify(value)
+  response.statusCode = statusCode
+  response.setHeader('content-type', 'application/json; charset=utf-8')
+  response.setHeader('cache-control', 'no-store')
+  response.end(body)
+}
+
+function isLoopback(request) {
+  const address = request.socket?.remoteAddress ?? ''
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
+}
+
+/** The card only needs the summary, not backups or journal. */
+function cardStatus(snapshot) {
+  const marker = snapshot.marker
+  if (!marker) return { pending: null }
+  return {
+    pending: {
+      id: marker.id,
+      state: marker.state,
+      name: marker.package?.name,
+      version: marker.package?.version,
+      mode: marker.mode,
+      selectionAdded: marker.selectionAdded === true,
+      updatedAt: marker.updatedAt,
+      reason: marker.reason ?? '',
+      verification: marker.verification ?? null,
+    },
+  }
 }
 
 export function apply(ctx, rawConfig) {
@@ -94,25 +126,18 @@ export function apply(ctx, rawConfig) {
   const profile = profileFromDir(pc.dir, { name: pc.name, patchPath: pc.patchPath })
   profile.packageManager = pc.packageManager
 
-  /* A pid the CLI can check: activation of a composition change must not run
-   * while this host is alive. */
-  const recordHost = () =>
-    writeJsonAtomic(profile.paths.host, {
-      pid: process.pid,
-      startedAt: Date.now(),
-      profile: profile.dir,
-    }).catch(() => {})
-
-  void recordHost()
-
-  /* Verify a staged install once the composition has settled. */
+  /* Verify a pending install once the composition has settled. */
   ctx.inject(['pluginManager'], (managerCtx) => {
     managerCtx.effect(() => {
-      const marker = profile.paths.marker
       const timer = setTimeout(async () => {
         try {
-          const seen = await readJson(marker)
-          if (!seen || !['activated', 'restart-required'].includes(seen.state)) return
+          const marker = await readJson(profile.paths.marker)
+          if (!marker || marker.state !== 'restart-required') return
+          /* Only an install recorded before this host started is awaiting this
+           * start. One written while this process runs belongs to the next
+           * start, not this one (a live install can even reload this plugin). */
+          const processStartedAt = Date.now() - Math.round(process.uptime() * 1000)
+          if (!(Date.parse(marker.createdAt) < processStartedAt)) return
           const bundles = await managerCtx.pluginManager.listBundles().catch(() => undefined)
           await verify(profile, {
             bundles,
@@ -127,18 +152,66 @@ export function apply(ctx, rawConfig) {
     }, 'dsh-safe-plugin-manager: startup verification')
   })
 
+  /* The pending card's data and its rollback action. Loopback only: these are
+   * local profile actions, not a remote API. */
+  ctx.inject(['webServer'], (webCtx) => {
+    webCtx.effect(() => {
+      const routes = [
+        {
+          kind: 'exact',
+          method: 'GET',
+          path: ROUTE_STATUS,
+          handler: async (request, response) => {
+            if (request.method !== 'GET') return sendJson(response, 405, { ok: false, error: 'method not allowed' })
+            if (!isLoopback(request)) return sendJson(response, 403, { ok: false, error: 'loopback only' })
+            try {
+              sendJson(response, 200, { ok: true, ...cardStatus(await status(profile)) })
+            } catch (error) {
+              sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
+            }
+          },
+        },
+        {
+          kind: 'exact',
+          method: 'POST',
+          path: ROUTE_ROLLBACK,
+          handler: async (request, response) => {
+            if (request.method !== 'POST') return sendJson(response, 405, { ok: false, error: 'method not allowed' })
+            if (!isLoopback(request)) return sendJson(response, 403, { ok: false, error: 'loopback only' })
+            try {
+              const result = await rollback(profile, {})
+              sendJson(response, 200, { ok: true, result })
+            } catch (error) {
+              sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
+            }
+          },
+        },
+      ]
+      const disposers = routes.map((route) => webCtx.webServer.register(route))
+      return () => {
+        for (const dispose of disposers) {
+          try {
+            dispose?.()
+          } catch {
+            /* unloading must not throw */
+          }
+        }
+      }
+    }, 'dsh-safe-plugin-manager: web routes')
+  })
+
   ctx.inject(['tools'], (toolCtx) => {
     toolCtx.effect(() => {
       const definition = {
         name: TOOL,
         description:
-          'Install a DSH plugin bundle whose activation needs a restart. Use this only when a restart is acceptable '
-          + 'or already required — for ordinary installs use plugin_manager instead. Sources: a local packed tarball or '
-          + 'package directory (absolute path), an npm spec, or a GitHub repository. link:/portal: sources are out of '
-          + 'scope. The package and its manifest dependency are written now; a new bundle row is staged and only '
-          + 'selected by dsh-safe-install activate while DSH is stopped, so live recomposition never runs. Every call '
-          + 'requires approval and writes a backup, a journal entry and a restart marker. dryRun returns the plan '
-          + 'without writing.',
+          'Install a DSH plugin bundle whose activation needs a restart: a local packed tarball or package directory '
+          + '(absolute path), an npm spec, or a GitHub repository. Use this instead of plugin_manager when the new '
+          + 'code or a new bundle must not be relied on until DSH restarts; link:/portal: sources are out of scope. '
+          + 'The package is written dependency-only first (no live recomposition), then a new bundle is appended to '
+          + 'the profile selection. The call backs up the profile and package, records a pending restart, and returns '
+          + 'the next step; the pending card shows it until the next start verifies it. Every call requires approval. '
+          + 'dryRun returns the plan without writing or downloading.',
         parameters: {
           type: 'object',
           properties: {
@@ -178,12 +251,13 @@ export function apply(ctx, rawConfig) {
               dryRun: { type: 'boolean' },
               id: { type: 'string' },
               state: { type: 'string' },
+              restartRequired: { type: 'boolean' },
               mode: { type: 'string' },
+              selectionAdded: { type: 'boolean' },
               name: { type: 'string' },
               target: { type: 'object' },
               problems: { type: 'array', items: { type: 'object' } },
               package: { type: 'object' },
-              activation: { type: 'object' },
               nextStep: { type: 'string' },
               output: { type: 'string' },
             },
@@ -213,6 +287,7 @@ export function apply(ctx, rawConfig) {
               config,
             )
             exec.signal?.throwIfAborted?.()
+
             const staged = await stage(profile, input, {
               ...config,
               timeoutMs: config.installTimeoutMs,

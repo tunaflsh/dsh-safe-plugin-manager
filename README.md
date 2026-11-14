@@ -1,12 +1,10 @@
 # dsh-safe-plugin-manager
 
-An Agent tool for installing DSH plugin bundles that **need a restart** — a local
-tarball or package directory, an npm spec, or a GitHub repository — without
-triggering live recomposition.
+An Agent tool and a pending card for DSH plugin installs that **need a restart** —
+a local tarball or package directory, an npm spec, or a GitHub repository.
 
-`plugin_manager` remains the normal path. This plugin adds the case it does not
-cover: an install whose activation must happen on the next start, where the running
-host must keep its current code until then.
+`plugin_manager` remains the normal path. This plugin covers the case where the
+new code or a new bundle must not be relied on until DSH restarts.
 
 ## How it works
 
@@ -14,15 +12,19 @@ host must keep its current code until then.
 2. It snapshots the profile files and the installed package under
    `<profile>/.safe-install/backups/<id>/`.
 3. It runs the profile's package manager **dependency-only** — no change to the
-   ordered `dsh.profile.bundles` list. HMR does not recompose for dependency-only
-   manifest changes, so DSH keeps running.
+   ordered `dsh.profile.bundles` list. HMR does not recompose for a
+   dependency-only manifest change, so a running host keeps its current code.
 4. It validates the installed package (bundle patch, exports entry, no
    `workspace:` specs) and restores the snapshot if anything is unusable.
-5. It records a durable marker:
-   - existing bundle → `restart-required`; just restart DSH;
-   - new bundle → `staged`; quit DSH, run the CLI's `activate`, then start.
-6. On the next start the plugin verifies the installed version, the bundle's
-   manager state and the started-bundle list, and records `verified` or `failed`.
+5. For a bundle that is not selected yet, it appends the package to
+   `dsh.profile.bundles`.
+6. It records a durable `restart-required` marker. The card above the composer
+   shows it until the next start verifies the install.
+
+An **update** to an already-selected bundle changes no bundle row, so no
+recomposition happens; a restart is all it needs. A **new** bundle does change
+the selection, so HMR may load it live — the card still asks for a restart
+because the installed module generation only becomes current then.
 
 ## Sources
 
@@ -52,39 +54,29 @@ In the profile patch:
 `allowedRoots` defaults to `$HOME`; narrow it to the directory your artifacts
 live in.
 
-## CLI
+## The pending card
 
-Works with DSH down (it imports nothing from DSH), so it is the recovery path when
-the plugin cannot load:
-
-```sh
-dsh-safe-install status     [--profile <dir>]
-dsh-safe-install activate   --profile <dir> [--id <id>] [--force]
-dsh-safe-install rollback   --profile <dir> [--id <id>] [--force]
-dsh-safe-install verify     [--profile <dir>] [--json]
-```
-
-`activate` refuses while the host pid recorded in `.safe-install/host.json` is
-alive. `rollback` restores the exact files and package directory captured before
-staging.
+A slim card in `conversation.composer.dock` appears only while an install is
+waiting for a restart: package, version, "restart DSH to finish the install",
+and **Roll back**, which restores the backup and the previous selection. The
+card reads a loopback-only host route; it never touches session data.
 
 ## Install this plugin
 
 ```sh
 dsh plugin --profile <name> add file:/path/to/dsh-safe-plugin-manager
-# or pack it and install the tarball:
+# or pack it first:
 pnpm pack && dsh plugin --profile <name> add file:/path/to/dsh-safe-plugin-manager-0.1.0.tgz
 ```
 
-Then restart DSH. The tool appears in sessions whose preset admits it; it is not
-restricted to any preset.
+Restart DSH and refresh the page for the card.
 
 ## Limits
 
-- One pending install per profile.
+- One pending install per profile; a second call is refused until the first is
+  verified or rolled back.
 - Install scripts are skipped unless `runScripts: true`.
-- Verification runs after this plugin loads; a host that cannot start stays
-  `activated`, and `rollback` is the recovery.
+- A new bundle row is written live (see the trade-off above).
 - No registry version listing, no enable/disable, no removal — use
   `plugin_manager`.
 - It does not restart DSH or write session data.
@@ -96,7 +88,7 @@ npm run check   # syntax
 npm test        # unit tests for source classification and plan decisions
 ```
 
-Layout: `index.js` (host plugin, tool, startup verification), `lib/spec.js` (pure
-planning), `lib/installer.js` (stage/activate/rollback/verify), `lib/paths.js`
-(atomic writes, lock, journal), `lib/cli.js` (out-of-host commands).
-See [DESIGN.md](DESIGN.md) for the flows and the relaxed watched-files policy.
+Layout: `index.js` (host plugin, tool, routes, startup verification), `client.js`
+(pending card), `lib/spec.js` (pure planning), `lib/installer.js`
+(install/rollback/verify/status), `lib/paths.js` (atomic writes, lock, journal).
+See [DESIGN.md](DESIGN.md) for the policy and the drill results.

@@ -1,153 +1,132 @@
 # Design — restart-scoped installs
 
-Status: implementation plan, 2026-11-14. Companion to
+Status: implemented, 2026-11-14. Companion to
 [DESIGN-REQUIREMENTS.md](DESIGN-REQUIREMENTS.md) and
 [PLUGIN-CANDIDATES.md](PLUGIN-CANDIDATES.md).
 
 ## What this is, and what it is not
 
-An **additional** install path for plugins whose activation needs a restart — a
+An additional install path for plugins whose activation needs a restart — a
 local build, a repacked artifact, or a version swap. It is not a replacement for
 `plugin_manager`: registry browsing, version listing, build-script approval,
 enable/disable and removal stay there. This plugin adds one Agent tool and one
-CLI, both scoped to "stage now, activate on restart".
+pending card. There is no CLI: everything is either the tool or the card.
 
-## Relaxing the watched-files rule
+## The watched-files policy
 
-The earlier draft forbade writing watched files while HMR ran. That was too
-broad. The install now has three write classes, with different rules:
+The install writes three things, with different rules:
 
 | Write | Live DSH | Why |
 |---|---|---|
 | dependency + lockfile + `node_modules` | allowed | HMR recomposes only when the **ordered** `dsh.profile.bundles` list or a patch file changes; dependency-only manifest changes do not trigger a reload |
-| ordered `dsh.profile.bundles` (new bundle) | deferred to activation | this is the composition change that republished the running composition and is the deadlock surface |
+| new row in `dsh.profile.bundles` | allowed, appended after the package is on disk | the one composition change; it may start the new bundle live, and the marker still says "restart to finish" because the installed module generation only becomes current after a restart |
 | `cordis.patch.yml` | never | user policy, not installer state |
 
-Evidence for the middle row comes from the installed HMR README ("manifest
-notifications reload only when the ordered `dsh.profile.bundles` list changes";
-"dependency-only manifest changes" do not recompose) and the plugin-manager README
-("Dependency-only changes do not trigger configuration reloads"). The deployment's
-own history matches it: the 2026-11-14 live operation
-(`.plugin-manager/logs/operation-gZ3yXk/pnpm.log`, remove `0.0.15-alpha.0`, add
-`0.0.14`, 1.2 s) completed while the app kept the old pair in memory, and the
-hostPid session recorded a live delta install with "The app didn't die".
+Evidence for the middle rule: the installed HMR README ("manifest notifications
+reload only when the ordered `dsh.profile.bundles` list changes") and
+plugin-manager README ("Dependency-only changes do not trigger configuration
+reloads"), plus the deployment's own 2026-11-14 live operation
+(`.plugin-manager/logs/operation-gZ3yXk/pnpm.log`, remove `0.0.15-alpha.0`,
+add `0.0.14`, 1.2 s) which completed while the app kept the old pair in memory.
 
-So "install without touching live DSH" holds for the artifact and the dependency.
-The one thing that cannot happen live is selecting a new bundle row; that edit is
-applied by `activate` with the host down.
+**Trade-off, stated plainly:** because no out-of-host step exists, a brand-new
+bundle row is written while DSH runs. That can make HMR load the bundle
+immediately; the card still asks for a restart. An *update* to an
+already-selected bundle never changes the selection, so it triggers no
+recomposition at all. This is the price of "plugin only, no CLI".
 
-## Flows
+## Flow
 
-**Update an existing bundle** (bundle already in `dsh.profile.bundles`):
-`tool → validate → snapshot → pnpm add → inspect → marker restart-required → user
-restarts → startup verification`.
-
-**New bundle**:
-`tool → validate → snapshot → pnpm add → inspect → marker staged → user quits DSH →
-dsh-safe-install activate → selection gains the row → user starts DSH → startup
-verification`.
-
-**Rollback** (any state): `quit → dsh-safe-install rollback → files and package
-restored from the backup → marker rolled-back`.
+```
+tool call
+  ├─ approval (allowed-once, or danger-full-access session)
+  ├─ classify + allowlist + validate target
+  ├─ snapshot profile files and the installed package
+  ├─ pnpm add (dependency-only; scripts off by default)
+  ├─ inspect the installed package (bundle patch, exports, workspace/link specs)
+  ├─ if the bundle is new: append it to dsh.profile.bundles
+  ├─ marker restart-required + journal
+  └─ return "restart to finish"
+next start
+  ├─ plugin loads
+  ├─ startup verification: installed version, bundle state, started bundles
+  └─ marker verified | failed
+card
+  └─ shows while restart-required; Roll back restores the snapshot
+```
 
 ## State machine
 
 ```
-stage()            activate()             verify() (on next start)
-  ├─ new      staged ─────────→ activated ─────────→ verified | failed
-  └─ update   restart-required ─────────────────────→ verified | failed
-any state ── rollback() ──→ rolled-back
+install ──→ restart-required ──(next start, checks pass)──→ verified
+                     │
+                     ├──(checks fail)──→ failed   (re-checked next start)
+                     └──(card: Roll back)──→ rolled-back
 ```
 
-`verify()` never mutates composition. It checks the installed version and files,
-the bundle's `installed/enabled/error` fields from the manager, and membership in
-`profileContext.startedBundles`, then records `verified` or `failed` with the
-problem list.
+`verify()` never mutates the composition. It reads the installed version and
+files, the manager's `installed/enabled/error` fields, and membership in
+`profileContext.startedBundles`.
+
+A marker created **after** this host process started belongs to the next start;
+the startup verification skips it. Without that guard, a live install that
+reloads the plugin would verify against a process that never started the new
+bundle and wrongly mark it failed.
 
 ## Data layout
 
 ```
 <profile>/.safe-install/
-  pending.json       marker: state, package, source, activation, backup, attempts
-  journal.jsonl      append-only: stage / activate / rollback / verify / refusals
+  pending.json       marker: state, package, source, backup, attempts
+  journal.jsonl      append-only: install / rollback / verify / refusals
   backups/<id>/      package.json, pnpm-lock.yaml, pnpm-workspace.yaml,
                      cordis.patch.yml, installed/ (the replaced package tree)
-  host.json          pid + start time of the running host (activation guard)
 <profile>/package.json.lock    same writer lock the Harness manager takes
 ```
 
-`pending.json` is the only truth; the CLI and the startup verification both read
-it. One pending install per profile.
+One pending install per profile; a second call is refused until the first is
+verified or rolled back.
 
 ## Safety properties
 
-- **Approval first**: `ctx.approval.request` must return `allowed-once`, or the
-  call is refused. With no approval channel, only a `danger-full-access` session
-  may proceed.
-- **Allowlist**: local sources must resolve under `config.allowedRoots`
-  (default `$HOME`; tighten to your artifact directory).
-- **Atomic writes**: marker, manifest and backups go through temp-file + rename;
-  the manifest lock is `<profile>/package.json.lock`, the same sibling the
-  manager's `withFileLock` uses.
+- **Approval first**: `ctx.approval.request` must return `allowed-once`; with no
+  approval channel only a `danger-full-access` session proceeds.
+- **Allowlist**: local sources resolve under `config.allowedRoots` (default
+  `$HOME`; the deployment should narrow it).
+- **Atomic writes**: marker, manifest and backups use temp-file + rename; the
+  manifest lock is `<profile>/package.json.lock`, the same sibling the manager's
+  `withFileLock` uses.
 - **Failure restores**: a pnpm failure or an unusable package restores the
-  snapshot before the call returns.
-- **Drift refusal**: activation compares the manifest hash recorded at staging and
-  refuses if it changed.
-- **No live composition change**: the tool never writes the bundle selection; the
-  only writer is `activate`, gated on a dead host pid.
-- **No session writes**: nothing under the session directories.
-- **Restart marker survives**: the marker is durable, so a crash between stage and
-  start leaves a recoverable record.
+  snapshot before returning.
+- **No session writes**, no patch edits, no registry management.
 
-## Component split
+## UI
 
-- `index.js` — host plugin: the Agent tool, approval gate, startup verification,
-  host pid record.
-- `lib/spec.js` — pure classification/validation, unit-tested.
-- `lib/installer.js` — plan/stage/activate/rollback/verify/status.
-- `lib/cli.js` + `bin/dsh-safe-install.mjs` — the out-of-host path; imports nothing
-  from DSH, so it works when the plugin cannot load.
+Shipped in this cut:
 
-## UI features to add (not implemented in this cut)
+- A pending card above the composer (`conversation.composer.dock`) that appears
+  only while an install is `restart-required`: package and version, "restart DSH
+  to finish the install", and a **Roll back** action that calls the host route.
+- The card's data route is loopback-only; the host reads the marker, never the
+  session log.
 
-Host-only today; the Plugin Manager row and the detail page describe it. The
-useful surfaces, in order:
+Not yet built, in the order they would pay off: a plan diff in the card, a
+verification-failed state with the problem list, a journal view, and an
+"activate on next quit" helper if a future host exposes a quit hook. The current
+cut deliberately stops at one tool, one card, one route pair.
 
-1. **Pending card** in the Plugins page: package, version, source, "restart
-   required" or "activation pending", and one button per action (activate is only
-   enabled while the host is down; rollback always). Until then the same actions
-   are copyable CLI commands.
-2. **Restart banner** next to the host update chip: "1 plugin install is staged —
-   activate before the next start" with a copy button for the exact
-   `dsh-safe-install activate --profile …` line.
-3. **Plan preview**: the `dryRun` result rendered as a diff — dependency change,
-   bundle row added or not, artifact hash, target profile.
-4. **Activation helper**: a "activate on next quit" detached watcher that waits
-   for the recorded host pid to exit, applies activation, and writes the journal
-   entry. This turns quit → start into a single user action without touching the
-   running host.
-5. **Rollback drawer**: backup list with timestamps and hashes, one click, and the
-   restored-state summary.
-6. **Journal view**: append-only stage/activate/rollback/verify entries with actor
-   (tool/session), redacted, downloadable.
-7. **Allowlist editor** in Settings: the roots local sources may come from, with
-   the current effective list and a validation probe.
-8. **Failure state**: when verification fails, the bundle row shows "installed,
-   not activated" or "load error" with the exact rollback command, never a silent
-   skip.
-9. **Source picker** for the tool path: tarball file chooser, directory chooser,
-   npm spec field, GitHub shorthand field — all validated before staging.
+## Test plan and what was run
 
-The MVP keeps the surface to the tool result plus the CLI, because a broken
-composition must be recoverable without any UI loading.
-
-## Test plan
-
-- Unit: source classification, GitHub normalization, bundle/manifest problems,
-  mode/activation decisions.
-- Integration in a disposable `DSH_HOME`: stage a local tarball into a copied
-  profile, assert the bundle list is untouched, activate, assert it is appended
-  once, roll back, assert byte-identical files and package tree.
-- Live drill: install this plugin's own update through the tool while DSH runs,
-  restart, confirm verification and that no recomposition happened.
-- `<TMP>` and a throwaway profile only; never the live profile in tests.
+- Unit: source classification, GitHub normalization, manifest problems,
+  update-vs-new mode (`npm test`).
+- Temp-profile drill with the real package manager: new bundle appends the row
+  and leaves the rest untouched; update leaves the selection unchanged; rollback
+  restores the dependency spec and the installed directory.
+- Real-instance drill (`DSH_HOME=/tmp/...`, `dsh spi --port 0`): tool staged a
+  fixture bundle, the card route returned `restart-required`, a restart produced
+  `verified` with no problems, and the card's rollback route restored the
+  profile and removed the fixture.
+- Not verified: visual rendering of the card in a browser (no browser control in
+  this session); the client module is present in the boot graph and its route
+  answers.
+- Live profile: untouched by these tests.
