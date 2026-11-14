@@ -3,7 +3,7 @@
  *
  * A "Restart queue" row in the left sidebar. Its icon carries a dot while an
  * install waits for a restart (red if verification failed), and its panel lists
- * every pending install with its own Cancel action.
+ * every pending install. Cancelling is an Agent-tool action, not a UI action.
  */
 
 window.__ModuleLoader__.load({
@@ -74,16 +74,6 @@ window.__ModuleLoader__.load({
       mode: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
       meta: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' },
       problems: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px', marginTop: '4px' },
-      button: {
-        flex: '0 0 auto',
-        border: '1px solid var(--dsw-alias-border-l2)',
-        background: 'transparent',
-        color: 'var(--dsw-alias-label-primary)',
-        borderRadius: '8px',
-        padding: '4px 10px',
-        fontSize: '12px',
-        cursor: 'pointer',
-      },
       empty: { color: 'var(--dsw-alias-label-secondary)', padding: '28px 32px', fontSize: '13px' },
     }
 
@@ -122,23 +112,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function QueueRow({ entry, onCancelled }) {
-      const [busy, setBusy] = React.useState(false)
-      const cancel = async () => {
-        setBusy(true)
-        try {
-          await fetch('safe-install/cancel', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ id: entry.id }),
-          })
-          onCancelled?.()
-        } catch {
-          /* the poll shows the truth */
-        } finally {
-          setBusy(false)
-        }
-      }
+    function QueueRow({ entry }) {
       const problems = entry.verification?.problems ?? []
       return h(
         'li',
@@ -166,16 +140,11 @@ window.__ModuleLoader__.load({
               })
             : null,
         ),
-        h(
-          'button',
-          { type: 'button', style: styles.button, disabled: busy, onClick: cancel },
-          text('Cancel', '回滚'),
-        ),
       )
     }
 
     function Panel() {
-      const [entries, reload] = useEntries()
+      const [entries] = useEntries()
 
       if (entries.length === 0) {
         return h('div', { style: styles.empty }, text('The restart queue is empty.', '重启队列为空。'))
@@ -197,7 +166,7 @@ window.__ModuleLoader__.load({
           'ul',
           { style: styles.list },
           entries.map((entry) =>
-            h(QueueRow, { key: entry.id, entry, onCancelled: reload }),
+            h(QueueRow, { key: entry.id, entry }),
           ),
         ),
       )

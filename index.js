@@ -23,7 +23,6 @@ export const name = 'dsh-safe-plugin-manager'
 
 const TOOL = 'install_restart_plugin'
 const ROUTE_STATUS = '/safe-install/status'
-const ROUTE_CANCEL = '/safe-install/cancel'
 
 /** @param {Record<string, any> | undefined} raw */
 function normalizeConfig(raw) {
@@ -69,6 +68,12 @@ async function requireApproval(ctx, exec, reason, config) {
 /** @param {Record<string, any>} value */
 function renderResult(value) {
   if (value.ok !== true) return `Install refused: ${value.error}`
+  if (value.action === 'cancel') {
+    const lines = [`Cancelled ${value.id ?? 'the install'}.`]
+    if (value.warning) lines.push(value.warning)
+    if (value.nextStep) lines.push(value.nextStep)
+    return lines.join('\n')
+  }
   if (value.dryRun) {
     const lines = [
       `Plan: ${value.target.spec} → ${value.name ?? 'unknown package'}`,
@@ -96,24 +101,6 @@ function sendJson(response, statusCode, value) {
 function isLoopback(request) {
   const address = request.socket?.remoteAddress ?? ''
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
-}
-
-function readBody(request, limit = 64 * 1024) {
-  return new Promise((resolve, reject) => {
-    let size = 0
-    const chunks = []
-    request.on('data', (chunk) => {
-      size += chunk.length
-      if (size > limit) {
-        reject(new Error('request body too large'))
-        request.destroy()
-        return
-      }
-      chunks.push(chunk)
-    })
-    request.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-    request.on('error', reject)
-  })
 }
 
 /** The panel only needs the summary, not backups or journal. */
@@ -167,8 +154,8 @@ export function apply(ctx, rawConfig) {
     }, 'dsh-safe-plugin-manager: startup verification')
   })
 
-  /* The queue's data and its cancel action. Loopback only: these are
-   * local profile actions, not a remote API. */
+  /* Read-only data for the sidebar row. The only mutating action is the Agent
+   * tool; nothing that changes the profile is exposed over HTTP. */
   ctx.inject(['webServer'], (webCtx) => {
     webCtx.effect(() => {
       const routes = [
@@ -181,30 +168,6 @@ export function apply(ctx, rawConfig) {
             if (!isLoopback(request)) return sendJson(response, 403, { ok: false, error: 'loopback only' })
             try {
               sendJson(response, 200, { ok: true, ...cardStatus(await status(profile)) })
-            } catch (error) {
-              sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
-            }
-          },
-        },
-        {
-          kind: 'exact',
-          method: 'POST',
-          path: ROUTE_CANCEL,
-          handler: async (request, response) => {
-            if (request.method !== 'POST') return sendJson(response, 405, { ok: false, error: 'method not allowed' })
-            if (!isLoopback(request)) return sendJson(response, 403, { ok: false, error: 'loopback only' })
-            let body = {}
-            try {
-              const raw = await readBody(request)
-              if (raw.trim() !== '') body = JSON.parse(raw)
-            } catch (error) {
-              return sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
-            }
-            try {
-              const result = await cancel(profile, {
-                id: typeof body?.id === 'string' && body.id !== '' ? body.id : undefined,
-              })
-              sendJson(response, 200, { ok: true, result })
             } catch (error) {
               sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
             }
@@ -229,16 +192,24 @@ export function apply(ctx, rawConfig) {
       const definition = {
         name: TOOL,
         description:
-          'Install a DSH plugin bundle whose activation needs a restart: a local packed tarball or package directory '
-          + '(absolute path), an npm spec, or a GitHub repository. Use this instead of plugin_manager when the new '
-          + 'code or a new bundle must not be relied on until DSH restarts; link:/portal: sources are out of scope. '
-          + 'The package is written dependency-only first (no live recomposition), then a new bundle is appended to '
-          + 'the profile selection. The call backs up the profile and package, records a pending restart, and returns '
-          + 'the next step; the sidebar row shows it until the next start verifies it. Every call requires approval. '
-          + 'dryRun returns the plan without writing or downloading.',
+          'Install a DSH plugin bundle whose activation needs a restart, or cancel one queued install. Sources: a '
+          + 'local packed tarball or package directory (absolute path), an npm spec, or a GitHub repository; '
+          + 'link:/portal: are out of scope. Use install instead of plugin_manager when the new code or a new bundle '
+          + 'must not be relied on until DSH restarts. The package is written dependency-only first (no live '
+          + 'recomposition), then a new bundle is appended to the selection; the sidebar row shows what is queued. '
+          + 'action=cancel restores the files and selection captured before that install. Every call requires approval.',
         parameters: {
           type: 'object',
           properties: {
+            action: {
+              type: 'string',
+              enum: ['install', 'cancel'],
+              description: 'install adds a package; cancel restores a queued install to its previous files.',
+            },
+            id: {
+              type: 'string',
+              description: 'For cancel: the queue entry id; the newest entry when omitted.',
+            },
             source: {
               type: 'string',
               enum: ['local', 'npm', 'github'],
@@ -263,7 +234,7 @@ export function apply(ctx, rawConfig) {
               description: 'Plan only; write nothing and download nothing.',
             },
           },
-          required: ['source', 'target'],
+          required: ['action'],
           additionalProperties: false,
         },
         output: {
@@ -272,6 +243,8 @@ export function apply(ctx, rawConfig) {
             properties: {
               ok: { type: 'boolean' },
               error: { type: 'string' },
+              action: { type: 'string' },
+              warning: { type: 'string' },
               dryRun: { type: 'boolean' },
               id: { type: 'string' },
               state: { type: 'string' },
@@ -293,6 +266,22 @@ export function apply(ctx, rawConfig) {
         isConcurrencySafe: () => false,
         async execute(args, exec) {
           try {
+            const action = args?.action
+            if (action === 'cancel') {
+              await requireApproval(
+                ctx,
+                exec,
+                `${TOOL} cancel ${args?.id ?? 'newest'} (profile ${profile.dir})`,
+                config,
+              )
+              exec.signal?.throwIfAborted?.()
+              const result = await cancel(profile, {
+                id: typeof args?.id === 'string' && args.id !== '' ? args.id : undefined,
+              })
+              return { ok: true, action: 'cancel', ...result }
+            }
+            if (action !== 'install') throw new Error(`unknown action ${String(action)}`)
+
             const input = {
               source: args?.source,
               target: args?.target,
@@ -300,9 +289,10 @@ export function apply(ctx, rawConfig) {
               reason: typeof args?.reason === 'string' ? args.reason : '',
               dryRun: args?.dryRun === true,
             }
+            if (!input.source || !input.target) throw new Error('install needs source and target')
             if (input.dryRun) {
               const planned = await plan(profile, input, config)
-              return { ok: true, dryRun: true, ...planned }
+              return { ok: true, action: 'install', dryRun: true, ...planned }
             }
             await requireApproval(
               ctx,
@@ -322,7 +312,7 @@ export function apply(ctx, rawConfig) {
                 agent: exec.agent?.id,
               },
             })
-            return { ok: true, ...staged }
+            return { ok: true, action: 'install', ...staged }
           } catch (error) {
             /* A refusal is an error, not a successful result. The harness marks
              * the call failed and the model sees the reason. */
@@ -341,3 +331,6 @@ export function apply(ctx, rawConfig) {
     }, 'dsh-safe-plugin-manager: install_restart_plugin')
   })
 }
+
+// reload marker for linked installs
+export const RELOAD_MARKER = 2
