@@ -188,8 +188,8 @@ window.__ModuleLoader__.load({
           'p',
           { style: styles.subhead },
           text(
-            'Installs below finish on the next DSH start.',
-            '下列安装会在下次启动 DSH 时完成。',
+            'Installs below require DSH restart.',
+            '下列安装需要重启 DSH 后才能完成。',
           ),
         ),
         h(
