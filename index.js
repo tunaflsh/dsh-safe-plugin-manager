@@ -11,7 +11,6 @@
  */
 
 import {
-  plan,
   profileFromDir,
   cancel,
   stage,
@@ -69,14 +68,6 @@ async function requireApproval(ctx, exec, toolName, reason, config) {
 
 /** @param {Record<string, any>} value */
 function renderInstall(value) {
-  if (value.dryRun) {
-    const lines = [
-      `Plan: ${value.target.spec} → ${value.name ?? 'unknown package'}`,
-      `Selection: ${value.mode === 'new' ? 'adds a new bundle row' : 'bundle already selected'}`,
-    ]
-    for (const problem of value.problems ?? []) lines.push(`- ${problem.code}: ${problem.message}`)
-    return lines.join('\n')
-  }
   const lines = [
     `Installed ${value.package.name}@${value.package.version} (${value.mode === 'new' ? 'new bundle' : 'update'}).`,
     value.nextStep,
@@ -281,10 +272,6 @@ export function apply(ctx, rawConfig) {
               type: 'string',
               description: 'Why this install needs a restart; recorded in the audit journal.',
             },
-            dryRun: {
-              type: 'boolean',
-              description: 'Plan only; write nothing and download nothing.',
-            },
           },
           required: ['source', 'target'],
           additionalProperties: false,
@@ -294,15 +281,11 @@ export function apply(ctx, rawConfig) {
             type: 'object',
             properties: {
               ok: { type: 'boolean' },
-              dryRun: { type: 'boolean' },
               id: { type: 'string' },
               state: { type: 'string' },
               restartRequired: { type: 'boolean' },
               mode: { type: 'string' },
               selectionAdded: { type: 'boolean' },
-              name: { type: 'string' },
-              target: { type: 'object' },
-              problems: { type: 'array', items: { type: 'object' } },
               package: { type: 'object' },
               nextStep: { type: 'string' },
               output: { type: 'string' },
@@ -320,11 +303,6 @@ export function apply(ctx, rawConfig) {
               target: args?.target,
               name: typeof args?.name === 'string' && args.name !== '' ? args.name : undefined,
               reason: typeof args?.reason === 'string' ? args.reason : '',
-              dryRun: args?.dryRun === true,
-            }
-            if (input.dryRun) {
-              const planned = await plan(profile, input, config)
-              return { ok: true, dryRun: true, ...planned }
             }
             await requireApproval(
               ctx,
