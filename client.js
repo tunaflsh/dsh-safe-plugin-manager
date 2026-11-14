@@ -71,14 +71,7 @@ window.__ModuleLoader__.load({
       body: { flex: '1 1 auto', minWidth: 0 },
       nameRow: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
       name: { fontWeight: '600' },
-      badge: {
-        fontSize: '11px',
-        lineHeight: '16px',
-        padding: '0 6px',
-        borderRadius: '999px',
-        border: '1px solid var(--dsw-alias-border-l2)',
-        color: 'var(--dsw-alias-label-secondary)',
-      },
+      mode: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
       meta: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' },
       problems: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px', marginTop: '4px' },
       button: {
@@ -160,7 +153,7 @@ window.__ModuleLoader__.load({
               style: styles.name,
               children: `${entry.name ?? 'plugin'}${entry.version ? `@${entry.version}` : ''}`,
             }),
-            h('span', { style: styles.badge, children: entry.mode === 'new' ? 'new' : 'update' }),
+            h('span', { style: styles.mode, children: `· ${entry.mode === 'new' ? 'new' : 'update'}` }),
           ),
           entry.state === 'failed'
             ? h('div', { style: styles.meta, children: text('Verification failed', '校验失败') })
