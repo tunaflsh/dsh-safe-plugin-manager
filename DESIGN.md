@@ -52,7 +52,7 @@ next start
   ├─ startup verification: installed version, bundle state, started bundles
   └─ marker verified | failed
 card
-  └─ shows while restart-required; Roll back restores the snapshot
+  └─ shows while restart-required; Cancel restores the snapshot
 ```
 
 ## State machine
@@ -61,7 +61,7 @@ card
 install ──→ restart-required ──(next start, checks pass)──→ verified
                      │
                      ├──(checks fail)──→ failed   (re-checked next start)
-                     └──(card: Roll back)──→ rolled-back
+                     └──(card: Cancel)──→ cancelled
 ```
 
 `verify()` walks every entry that was pending before this process started and
@@ -79,7 +79,7 @@ bundle and wrongly mark it failed.
 ```
 <profile>/.safe-install/
   pending.json       marker: state, package, source, backup, attempts
-  journal.jsonl      append-only: install / rollback / verify / refusals
+  journal.jsonl      append-only: install / cancel / verify / refusals
   backups/<id>/      package.json, pnpm-lock.yaml, pnpm-workspace.yaml,
                      cordis.patch.yml, installed/ (the replaced package tree)
 <profile>/package.json.lock    same writer lock the Harness manager takes
@@ -108,7 +108,7 @@ Shipped in this cut:
 - A **Restart queue** row in the left sidebar (`sidebar.panellist`) whose icon
   carries a yellow dot only while an install is `restart-required`, and a panel
   (`main`, key = the row id) with the package, version, next step and a
-  **Roll back** action that calls the host route.
+  **Cancel** action that calls the host route.
 - The row's data route is loopback-only; the host reads the marker, never the
   session log.
 
@@ -122,11 +122,11 @@ cut deliberately stops at one tool, one card, one route pair.
 - Unit: source classification, GitHub normalization, manifest problems,
   update-vs-new mode (`npm test`).
 - Temp-profile drill with the real package manager: new bundle appends the row
-  and leaves the rest untouched; update leaves the selection unchanged; rollback
+  and leaves the rest untouched; update leaves the selection unchanged; cancel
   restores the dependency spec and the installed directory.
 - Real-instance drill (`DSH_HOME=/tmp/...`, `dsh spi --port 0`): tool staged a
   fixture bundle, the card route returned `restart-required`, a restart produced
-  `verified` with no problems, and the card's rollback route restored the
+  `verified` with no problems, and the card's cancel route restored the
   profile and removed the fixture.
 - pnpm runs as a child of the Host, not of the agent sandbox, so it uses the
   normal runtime directory. The drill that was started from a sandboxed shell

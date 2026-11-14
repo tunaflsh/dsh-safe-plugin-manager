@@ -35,15 +35,15 @@ modules live and defeats the restart boundary.
 6. A new bundle is appended to `dsh.profile.bundles`; a marker records
    `restart-required`, plus the package, version, actor and backup.
 
-## The sidebar entry and rollback
+## The sidebar entry and cancel
 
 - A **Restart queue** row in the left sidebar shows a yellow dot until the next
   start.
 - **Restart**: the plugin verifies the installed version, the bundle state and the
   bundles this process started with, then records `verified` or `failed`.
-- **Roll back** in the panel restores the exact files, package directory and
+- **Cancel** in the panel restores the exact files, package directory and
   previous selection from the backup. For an update no bundle row changes, so a
-  rollback replaces files only.
+  cancel replaces files only.
 
 ## Limits
 
@@ -53,6 +53,6 @@ modules live and defeats the restart boundary.
 - Install scripts are skipped unless `runScripts: true`; some native packages do
   not work until their scripts run.
 - Verification runs after this plugin loads; a host that cannot start keeps the
-  marker and the dot, and rollback is the recovery.
-- Several installs can queue; each has its own backup and per-item roll back.
+  marker and the dot, and cancel is the recovery.
+- Several installs can queue; each has its own backup and per-item cancel.
 - The plugin does not restart DSH, edit session data, or manage registry versions.

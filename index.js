@@ -13,7 +13,7 @@
 import {
   plan,
   profileFromDir,
-  rollback,
+  cancel,
   stage,
   status,
   verify,
@@ -23,7 +23,7 @@ export const name = 'dsh-safe-plugin-manager'
 
 const TOOL = 'install_restart_plugin'
 const ROUTE_STATUS = '/safe-install/status'
-const ROUTE_ROLLBACK = '/safe-install/rollback'
+const ROUTE_CANCEL = '/safe-install/cancel'
 
 /** @param {Record<string, any> | undefined} raw */
 function normalizeConfig(raw) {
@@ -167,7 +167,7 @@ export function apply(ctx, rawConfig) {
     }, 'dsh-safe-plugin-manager: startup verification')
   })
 
-  /* The pending card's data and its rollback action. Loopback only: these are
+  /* The queue's data and its cancel action. Loopback only: these are
    * local profile actions, not a remote API. */
   ctx.inject(['webServer'], (webCtx) => {
     webCtx.effect(() => {
@@ -189,7 +189,7 @@ export function apply(ctx, rawConfig) {
         {
           kind: 'exact',
           method: 'POST',
-          path: ROUTE_ROLLBACK,
+          path: ROUTE_CANCEL,
           handler: async (request, response) => {
             if (request.method !== 'POST') return sendJson(response, 405, { ok: false, error: 'method not allowed' })
             if (!isLoopback(request)) return sendJson(response, 403, { ok: false, error: 'loopback only' })
@@ -201,7 +201,7 @@ export function apply(ctx, rawConfig) {
               return sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
             }
             try {
-              const result = await rollback(profile, {
+              const result = await cancel(profile, {
                 id: typeof body?.id === 'string' && body.id !== '' ? body.id : undefined,
               })
               sendJson(response, 200, { ok: true, result })

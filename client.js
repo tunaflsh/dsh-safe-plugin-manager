@@ -3,7 +3,7 @@
  *
  * A "Restart queue" row in the left sidebar. Its icon carries a dot while an
  * install waits for a restart (red if verification failed), and its panel lists
- * every pending install with its own Roll back action.
+ * every pending install with its own Cancel action.
  */
 
 window.__ModuleLoader__.load({
@@ -120,17 +120,17 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function QueueRow({ entry, onRolledBack }) {
+    function QueueRow({ entry, onCancelled }) {
       const [busy, setBusy] = React.useState(false)
-      const rollBack = async () => {
+      const cancel = async () => {
         setBusy(true)
         try {
-          await fetch('safe-install/rollback', {
+          await fetch('safe-install/cancel', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ id: entry.id }),
           })
-          onRolledBack?.()
+          onCancelled?.()
         } catch {
           /* the poll shows the truth */
         } finally {
@@ -167,8 +167,8 @@ window.__ModuleLoader__.load({
         ),
         h(
           'button',
-          { type: 'button', style: styles.button, disabled: busy, onClick: rollBack },
-          text('Roll back', '回滚'),
+          { type: 'button', style: styles.button, disabled: busy, onClick: cancel },
+          text('Cancel', '回滚'),
         ),
       )
     }
@@ -196,7 +196,7 @@ window.__ModuleLoader__.load({
           'ul',
           { style: styles.list },
           entries.map((entry) =>
-            h(QueueRow, { key: entry.id, entry, onRolledBack: reload }),
+            h(QueueRow, { key: entry.id, entry, onCancelled: reload }),
           ),
         ),
       )

@@ -58,7 +58,7 @@ live in.
 
 A **Restart queue** row in the left sidebar carries a yellow dot while an install
 is waiting for a restart. Its panel shows the package, version and next step, plus
-**Roll back**, which restores the backup and the previous selection. The row reads
+**Cancel**, which restores the backup and the previous selection. The row reads
 a loopback-only host route; it never touches session data.
 
 ## Install this plugin
@@ -90,5 +90,5 @@ npm test        # unit tests for source classification and plan decisions
 
 Layout: `index.js` (host plugin, tool, routes, startup verification), `client.js`
 (sidebar row and panel), `lib/spec.js` (pure planning), `lib/installer.js`
-(install/rollback/verify/status), `lib/paths.js` (atomic writes, lock, journal).
+(install/cancel/verify/status), `lib/paths.js` (atomic writes, lock, journal).
 See [DESIGN.md](DESIGN.md) for the policy and the drill results.
