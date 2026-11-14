@@ -246,9 +246,9 @@ export function apply(ctx, rawConfig) {
       const installDefinition = {
         name: TOOL_INSTALL,
         description:
-          'Install a plugin bundle but defer activation until the next DSH start. Use it when the user wants a '
-          + 'change live only after a restart, or when replacing a selected bundle with a locally built artifact. '
-          + 'For ordinary installs use plugin_manager. Requires approval.',
+          'Install a plugin bundle but defer activation until the next DSH start. Prefer it when loading the code '
+          + 'live could crash or destabilize the running host: replacing or updating an already-selected bundle, or '
+          + 'installing a locally built artifact. For ordinary installs use plugin_manager. Requires approval.',
         parameters: {
           type: 'object',
           properties: {
