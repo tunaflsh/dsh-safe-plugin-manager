@@ -204,7 +204,7 @@ export function apply(ctx, rawConfig) {
             action: {
               type: 'string',
               enum: ['install', 'cancel'],
-              description: 'install adds a package; cancel restores a queued install to its previous files.',
+              description: 'Default install; cancel restores a queued install to its previous files.',
             },
             id: {
               type: 'string',
@@ -234,7 +234,7 @@ export function apply(ctx, rawConfig) {
               description: 'Plan only; write nothing and download nothing.',
             },
           },
-          required: ['action'],
+          required: [],
           additionalProperties: false,
         },
         output: {
@@ -266,7 +266,7 @@ export function apply(ctx, rawConfig) {
         isConcurrencySafe: () => false,
         async execute(args, exec) {
           try {
-            const action = args?.action
+            const action = args?.action ?? 'install'
             if (action === 'cancel') {
               await requireApproval(
                 ctx,
