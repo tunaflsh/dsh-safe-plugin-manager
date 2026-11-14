@@ -255,11 +255,10 @@ export function apply(ctx, rawConfig) {
       const installDefinition = {
         name: TOOL_INSTALL,
         description:
-          'Install a DSH plugin bundle that must not be relied on until DSH restarts: a local tarball or package '
-          + 'directory (absolute path), an npm spec, or a GitHub repository; link:/portal: sources are out of scope. '
-          + 'The package is written dependency-only (no live recomposition), a new bundle is appended to the profile '
-          + 'selection, and the install stays queued on the sidebar row until startup verification. Requires approval; '
-          + 'dryRun plans without writing or downloading.',
+          'Install a DSH plugin bundle that must not be relied on until DSH restarts. Use it instead of '
+          + 'plugin_manager when the new code or a new bundle is intentionally deferred: the package is written, the '
+          + 'bundle is added to the profile selection, and the install stays queued until startup verification. '
+          + 'Requires approval.',
         parameters: {
           type: 'object',
           properties: {
@@ -272,7 +271,7 @@ export function apply(ctx, rawConfig) {
               type: 'string',
               description:
                 'Absolute path to a .tgz or package directory (local), an npm spec such as name@1.2.3 (npm), '
-                + 'or github:owner/repo#ref / a GitHub HTTPS URL (github).',
+                + 'or github:owner/repo#ref / a GitHub HTTPS URL (github); link:/portal: specs are refused.',
             },
             name: {
               type: 'string',
@@ -357,7 +356,7 @@ export function apply(ctx, rawConfig) {
         name: TOOL_CANCEL,
         description:
           'Cancel one install queued by safe_install: restore the exact files, package directory and bundle '
-          + 'selection captured before it. The newest queued install when id is omitted. Requires approval.',
+          + 'selection captured before it. Requires approval.',
         parameters: {
           type: 'object',
           properties: {
