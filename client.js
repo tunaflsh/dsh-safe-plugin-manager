@@ -69,7 +69,16 @@ window.__ModuleLoader__.load({
         borderBottom: '1px solid var(--dsw-alias-border-l1)',
       },
       body: { flex: '1 1 auto', minWidth: 0 },
+      nameRow: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
       name: { fontWeight: '600' },
+      badge: {
+        fontSize: '11px',
+        lineHeight: '16px',
+        padding: '0 6px',
+        borderRadius: '999px',
+        border: '1px solid var(--dsw-alias-border-l2)',
+        color: 'var(--dsw-alias-label-secondary)',
+      },
       meta: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' },
       problems: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px', marginTop: '4px' },
       button: {
@@ -144,19 +153,18 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { style: styles.body },
-          h('div', {
-            style: styles.name,
-            children: `${entry.name ?? 'plugin'}${entry.version ? `@${entry.version}` : ''}`,
-          }),
-          h('div', {
-            style: styles.meta,
-            children:
-              entry.state === 'failed'
-                ? text('Verification failed', '校验失败')
-                : entry.mode === 'new'
-                  ? text('New bundle — restart to activate', '新插件 — 重启后生效')
-                  : text('Installed — restart to load the new version', '已安装 — 重启后加载新版本'),
-          }),
+          h(
+            'div',
+            { style: styles.nameRow },
+            h('span', {
+              style: styles.name,
+              children: `${entry.name ?? 'plugin'}${entry.version ? `@${entry.version}` : ''}`,
+            }),
+            h('span', { style: styles.badge, children: entry.mode === 'new' ? 'new' : 'update' }),
+          ),
+          entry.state === 'failed'
+            ? h('div', { style: styles.meta, children: text('Verification failed', '校验失败') })
+            : null,
           entry.reason ? h('div', { style: styles.meta, children: entry.reason }) : null,
           entry.state === 'failed' && problems.length > 0
             ? h('div', {
