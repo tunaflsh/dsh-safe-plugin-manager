@@ -50,7 +50,7 @@ async function requireApproval(ctx, exec, reason, config) {
     try {
       outcome = await approval.request({
         agent: exec.agent,
-        tool: TOOL,
+        toolName: TOOL,
         callId: exec.callId,
         reason,
         signal: exec.signal,
@@ -300,7 +300,9 @@ export function apply(ctx, rawConfig) {
             })
             return { ok: true, ...staged }
           } catch (error) {
-            return { ok: false, error: String(error?.message ?? error) }
+            /* A refusal is an error, not a successful result. The harness marks
+             * the call failed and the model sees the reason. */
+            throw new Error(String(error?.message ?? error))
           }
         },
       }

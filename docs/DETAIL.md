@@ -35,12 +35,13 @@ modules live and defeats the restart boundary.
 6. A new bundle is appended to `dsh.profile.bundles`; a marker records
    `restart-required`, plus the package, version, actor and backup.
 
-## The card and rollback
+## The sidebar entry and rollback
 
-- The pending card above the composer shows the install until the next start.
+- A **Safe installs** row in the left sidebar shows a yellow dot until the next
+  start.
 - **Restart**: the plugin verifies the installed version, the bundle state and the
   bundles this process started with, then records `verified` or `failed`.
-- **Roll back** on the card restores the exact files, package directory and
+- **Roll back** in the panel restores the exact files, package directory and
   previous selection from the backup. For an update no bundle row changes, so a
   rollback replaces files only.
 
@@ -52,6 +53,6 @@ modules live and defeats the restart boundary.
 - Install scripts are skipped unless `runScripts: true`; some native packages do
   not work until their scripts run.
 - Verification runs after this plugin loads; a host that cannot start keeps the
-  marker and the card, and rollback is the recovery.
+  marker and the dot, and rollback is the recovery.
 - One pending install per profile.
 - The plugin does not restart DSH, edit session data, or manage registry versions.

@@ -1,10 +1,9 @@
 /**
  * dsh-safe-plugin-manager — client half.
  *
- * A slim card above the composer while an install is waiting for a restart.
- * It reads the host's `/safe-install/status` route and offers the one recovery
- * action that works while DSH runs: roll back (the files are restored, then the
- * card asks for a restart).
+ * A left-sidebar entry with a status dot and a panel. The dot appears while an
+ * install is waiting for a restart; the panel shows what is pending and offers
+ * the one recovery action that works while DSH runs: roll back.
  */
 
 window.__ModuleLoader__.load({
@@ -13,50 +12,14 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
+    const SLOT_ID = 'safe-install'
     const zh = () => (navigator.language || '').toLowerCase().startsWith('zh')
-
     const text = (en, cn) => (zh() ? cn : en)
 
-    const styles = {
-      card: {
-        display: 'flex',
-        alignItems: 'center',
-        gap: '10px',
-        margin: '0 0 8px',
-        padding: '8px 12px',
-        border: '1px solid var(--dsw-alias-border-l1)',
-        borderRadius: '10px',
-        background: 'var(--dsw-alias-bg-layer-1)',
-        color: 'var(--dsw-alias-label-primary)',
-        fontSize: '12px',
-        lineHeight: '18px',
-      },
-      dot: {
-        width: '8px',
-        height: '8px',
-        borderRadius: '50%',
-        background: 'var(--dsw-alias-state-warn-primary)',
-        flex: '0 0 auto',
-      },
-      body: { flex: '1 1 auto', minWidth: '0' },
-      title: { fontWeight: '600' },
-      detail: { color: 'var(--dsw-alias-label-secondary)' },
-      button: {
-        flex: '0 0 auto',
-        border: '1px solid var(--dsw-alias-border-l2)',
-        background: 'transparent',
-        color: 'var(--dsw-alias-label-primary)',
-        borderRadius: '8px',
-        padding: '4px 10px',
-        fontSize: '12px',
-        cursor: 'pointer',
-      },
-    }
+    const POLL_MS = 15_000
 
-    function PendingCard() {
+    function usePending() {
       const [pending, setPending] = React.useState(null)
-      const [busy, setBusy] = React.useState(false)
-
       React.useEffect(() => {
         let alive = true
         const load = async () => {
@@ -70,54 +33,114 @@ window.__ModuleLoader__.load({
           }
         }
         void load()
-        const timer = setInterval(load, 20_000)
+        const timer = setInterval(load, POLL_MS)
         return () => {
           alive = false
           clearInterval(timer)
         }
       }, [])
+      return pending
+    }
+
+    const waiting = (pending) => pending?.state === 'restart-required'
+
+    const styles = {
+      glyph: { position: 'relative', display: 'inline-flex', lineHeight: 0 },
+      dot: {
+        position: 'absolute',
+        top: '-1px',
+        right: '-2px',
+        width: '6px',
+        height: '6px',
+        borderRadius: '50%',
+        background: 'var(--dsw-alias-state-warn-primary)',
+      },
+      panel: {
+        padding: '28px 32px',
+        maxWidth: '720px',
+        color: 'var(--dsw-alias-label-primary)',
+        fontSize: '13px',
+        lineHeight: '20px',
+      },
+      title: { fontSize: '16px', fontWeight: '600', margin: '0 0 6px' },
+      detail: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 18px' },
+      empty: { color: 'var(--dsw-alias-label-secondary)', padding: '28px 32px', fontSize: '13px' },
+      button: {
+        border: '1px solid var(--dsw-alias-border-l2)',
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-primary)',
+        borderRadius: '8px',
+        padding: '6px 12px',
+        fontSize: '13px',
+        cursor: 'pointer',
+      },
+    }
+
+    function Glyph(props) {
+      const pending = usePending()
+      const size = props?.size ?? 16
+      return h(
+        'span',
+        { style: styles.glyph },
+        h(
+          'svg',
+          { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+          h('rect', {
+            x: 2.8,
+            y: 4.6,
+            width: 10.4,
+            height: 8.6,
+            rx: 1.6,
+            stroke: 'currentColor',
+            strokeWidth: 1.4,
+          }),
+          h('path', {
+            d: 'M8 1.4v5.4m-2.2-2.2L8 6.8l2.2-2.2',
+            stroke: 'currentColor',
+            strokeWidth: 1.4,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+          }),
+        ),
+        waiting(pending) ? h('span', { style: styles.dot, 'aria-label': text('Restart pending', '待重启') }) : null,
+      )
+    }
+
+    function Panel() {
+      const pending = usePending()
+      const [busy, setBusy] = React.useState(false)
 
       const rollBack = async () => {
         setBusy(true)
         try {
           await fetch('safe-install/rollback', { method: 'POST' })
-          setPending(null)
         } catch {
-          /* leave the card; the next poll retries the truth */
+          /* the poll will show the truth */
         } finally {
           setBusy(false)
         }
       }
 
-      if (!pending || pending.state !== 'restart-required') return null
+      if (!waiting(pending)) {
+        return h('div', { style: styles.empty }, text('No installs waiting for a restart.', '没有等待重启的安装。'))
+      }
 
       const label = `${pending.name ?? 'plugin'}${pending.version ? `@${pending.version}` : ''}`
       return h(
         'div',
-        { style: styles.card, role: 'status' },
-        h('span', { style: styles.dot, 'aria-hidden': true }),
+        { style: styles.panel },
+        h('h2', { style: styles.title }, text('Restart DSH to finish the install', '重启 DSH 完成安装')),
         h(
-          'div',
-          { style: styles.body },
-          h('div', { style: styles.title }, text('Restart DSH to finish the install', '重启 DSH 完成安装')),
-          h(
-            'div',
-            { style: styles.detail },
-            text(
-              `${label} is installed and activates on the next start.`,
-              `${label} 已安装，将在下次启动时生效。`,
-            ),
+          'p',
+          { style: styles.detail },
+          text(
+            `${label} is installed. It activates on the next start; this dot and panel clear once startup verification passes.`,
+            `${label} 已安装，将在下次启动时生效。启动校验通过后，圆点与本面板会消失。`,
           ),
         ),
         h(
           'button',
-          {
-            type: 'button',
-            style: styles.button,
-            disabled: busy,
-            onClick: rollBack,
-            title: text('Restore the files from before this install', '恢复到安装前的文件'),
-          },
+          { type: 'button', style: styles.button, disabled: busy, onClick: rollBack },
           text('Roll back', '回滚'),
         ),
       )
@@ -126,11 +149,19 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots'],
       apply(ctx) {
-        ctx.slots.inject('conversation.composer.dock', () =>
+        ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register(
-            { name: 'conversation.composer.dock', id: 'safe-install-pending', order: 20 },
-            PendingCard,
+            {
+              name: 'sidebar.panellist',
+              id: SLOT_ID,
+              order: 87,
+              label: () => text('Safe installs', '安全安装'),
+            },
+            Glyph,
           ),
+        )
+        ctx.slots.inject('main', () =>
+          ctx.slots.register({ name: 'main', key: SLOT_ID }, Panel),
         )
       },
     }
