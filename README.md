@@ -1,6 +1,6 @@
 # dsh-safe-plugin-manager
 
-An Agent tool and a sidebar status row for DSH plugin installs that **need a restart** —
+Two Agent tools (`safe_install`, `safe_cancel`) and a sidebar status row for DSH plugin installs that **need a restart** —
 a local tarball or package directory, an npm spec, or a GitHub repository.
 
 `plugin_manager` remains the normal path. This plugin covers the case where the
@@ -61,7 +61,7 @@ is waiting for a restart. Its panel lists each queued package, version and mode,
 with a **Cancel** button. The panel's cancel POST is fenced to the application's
 own origin (loopback + `Origin` host equals `Host`), so a cross-site page cannot
 roll an install back. The same cancel is available to the Agent as
-`install_restart_plugin` with `action: "cancel"`.
+`safe_cancel`.
 
 ## Install this plugin
 

@@ -9,8 +9,8 @@ Status: implemented, 2026-11-14. Companion to
 An additional install path for plugins whose activation needs a restart — a
 local build, a repacked artifact, or a version swap. It is not a replacement for
 `plugin_manager`: registry browsing, version listing, build-script approval,
-enable/disable and removal stay there. This plugin adds one Agent tool and one
-sidebar row. There is no CLI: everything is either the tool or the sidebar panel.
+enable/disable and removal stay there. This plugin adds two Agent tools
+(`safe_install`, `safe_cancel`) and one sidebar row. There is no CLI.
 
 ## The watched-files policy
 
@@ -110,13 +110,13 @@ Shipped in this cut:
   (`main`, key = the row id) listing the queued packages.
 - The row reads one read-only status route; the panel's Cancel posts to a
   same-origin, loopback-only route (`Origin` host must equal `Host`). The same
-  cancel is the Agent tool's `cancel` action. The host reads the marker, never
+  cancel is the `safe_cancel` tool. The host reads the marker, never
   the session log.
 
 Not yet built, in the order they would pay off: a plan diff in the card, a
 verification-failed state with the problem list, a journal view, and an
 "activate on next quit" helper if a future host exposes a quit hook. The current
-cut deliberately stops at one tool, one card, one route pair.
+cut deliberately stops at two tools, one sidebar row, and its small HTTP surface.
 
 ## Test plan and what was run
 
@@ -127,7 +127,7 @@ cut deliberately stops at one tool, one card, one route pair.
   restores the dependency spec and the installed directory.
 - Real-instance drill (`DSH_HOME=/tmp/...`, `dsh spi --port 0`): tool staged a
   fixture bundle, the card route returned `restart-required`, a restart produced
-  `verified` with no problems, and the tool's cancel action restored the
+  `verified` with no problems, and `safe_cancel` restored the
   profile and removed the fixture.
 - pnpm runs as a child of the Host, not of the agent sandbox, so it uses the
   normal runtime directory. The drill that was started from a sandboxed shell

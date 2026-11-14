@@ -44,7 +44,7 @@ modules live and defeats the restart boundary.
 - **Cancel** on the panel restores the exact files, package directory and
   previous selection from the backup; the POST is accepted only from this
   application's own origin. The Agent can do the same with
-  `install_restart_plugin` `action: "cancel"`. For an update no bundle row
+  `safe_cancel`. For an update no bundle row
   changes, so a cancel replaces files only.
 
 ## Limits

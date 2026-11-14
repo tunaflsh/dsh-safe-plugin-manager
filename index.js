@@ -21,7 +21,8 @@ import {
 
 export const name = 'dsh-safe-plugin-manager'
 
-const TOOL = 'install_restart_plugin'
+const TOOL_INSTALL = 'safe_install'
+const TOOL_CANCEL = 'safe_cancel'
 const ROUTE_STATUS = '/safe-install/status'
 const ROUTE_CANCEL = '/safe-install/cancel'
 
@@ -41,7 +42,7 @@ function normalizeConfig(raw) {
  * only outcome that permits execution); without an approval channel the call
  * is refused unless the session already runs with danger-full-access.
  */
-async function requireApproval(ctx, exec, reason, config) {
+async function requireApproval(ctx, exec, toolName, reason, config) {
   if (!config.requireApproval) return
   const approval = ctx.get?.('approval')
   if (approval?.request) {
@@ -49,7 +50,7 @@ async function requireApproval(ctx, exec, reason, config) {
     try {
       outcome = await approval.request({
         agent: exec.agent,
-        toolName: TOOL,
+        toolName,
         callId: exec.callId,
         reason,
         signal: exec.signal,
@@ -67,14 +68,7 @@ async function requireApproval(ctx, exec, reason, config) {
 }
 
 /** @param {Record<string, any>} value */
-function renderResult(value) {
-  if (value.ok !== true) return `Install refused: ${value.error}`
-  if (value.action === 'cancel') {
-    const lines = [`Cancelled ${value.id ?? 'the install'}.`]
-    if (value.warning) lines.push(value.warning)
-    if (value.nextStep) lines.push(value.nextStep)
-    return lines.join('\n')
-  }
+function renderInstall(value) {
   if (value.dryRun) {
     const lines = [
       `Plan: ${value.target.spec} → ${value.name ?? 'unknown package'}`,
@@ -88,6 +82,13 @@ function renderResult(value) {
     value.nextStep,
   ]
   if (value.output) lines.push(`\n${value.output}`)
+  return lines.join('\n')
+}
+
+function renderCancel(value) {
+  const lines = [`Cancelled ${value.id ?? 'the install'}.`]
+  if (value.warning) lines.push(value.warning)
+  if (value.nextStep) lines.push(value.nextStep)
   return lines.join('\n')
 }
 
@@ -251,27 +252,17 @@ export function apply(ctx, rawConfig) {
 
   ctx.inject(['tools'], (toolCtx) => {
     toolCtx.effect(() => {
-      const definition = {
-        name: TOOL,
+      const installDefinition = {
+        name: TOOL_INSTALL,
         description:
-          'Install a DSH plugin bundle whose activation needs a restart, or cancel one queued install. Sources: a '
-          + 'local packed tarball or package directory (absolute path), an npm spec, or a GitHub repository; '
-          + 'link:/portal: are out of scope. Use install instead of plugin_manager when the new code or a new bundle '
-          + 'must not be relied on until DSH restarts. The package is written dependency-only first (no live '
-          + 'recomposition), then a new bundle is appended to the selection; the sidebar row shows what is queued. '
-          + 'action=cancel restores the files and selection captured before that install. Every call requires approval.',
+          'Install a DSH plugin bundle that must not be relied on until DSH restarts: a local tarball or package '
+          + 'directory (absolute path), an npm spec, or a GitHub repository; link:/portal: sources are out of scope. '
+          + 'The package is written dependency-only (no live recomposition), a new bundle is appended to the profile '
+          + 'selection, and the install stays queued on the sidebar row until startup verification. Requires approval; '
+          + 'dryRun plans without writing or downloading.',
         parameters: {
           type: 'object',
           properties: {
-            action: {
-              type: 'string',
-              enum: ['install', 'cancel'],
-              description: 'Default install; cancel restores a queued install to its previous files.',
-            },
-            id: {
-              type: 'string',
-              description: 'For cancel: the queue entry id; the newest entry when omitted.',
-            },
             source: {
               type: 'string',
               enum: ['local', 'npm', 'github'],
@@ -296,7 +287,7 @@ export function apply(ctx, rawConfig) {
               description: 'Plan only; write nothing and download nothing.',
             },
           },
-          required: [],
+          required: ['source', 'target'],
           additionalProperties: false,
         },
         output: {
@@ -304,9 +295,6 @@ export function apply(ctx, rawConfig) {
             type: 'object',
             properties: {
               ok: { type: 'boolean' },
-              error: { type: 'string' },
-              action: { type: 'string' },
-              warning: { type: 'string' },
               dryRun: { type: 'boolean' },
               id: { type: 'string' },
               state: { type: 'string' },
@@ -322,28 +310,12 @@ export function apply(ctx, rawConfig) {
             },
             required: ['ok'],
           },
-          render: (_args, value) => [{ type: 'text', text: renderResult(value) }],
+          render: (_args, value) => [{ type: 'text', text: renderInstall(value) }],
         },
         timeoutMs: 300_000,
         isConcurrencySafe: () => false,
         async execute(args, exec) {
           try {
-            const action = args?.action ?? 'install'
-            if (action === 'cancel') {
-              await requireApproval(
-                ctx,
-                exec,
-                `${TOOL} cancel ${args?.id ?? 'newest'} (profile ${profile.dir})`,
-                config,
-              )
-              exec.signal?.throwIfAborted?.()
-              const result = await cancel(profile, {
-                id: typeof args?.id === 'string' && args.id !== '' ? args.id : undefined,
-              })
-              return { ok: true, action: 'cancel', ...result }
-            }
-            if (action !== 'install') throw new Error(`unknown action ${String(action)}`)
-
             const input = {
               source: args?.source,
               target: args?.target,
@@ -351,15 +323,15 @@ export function apply(ctx, rawConfig) {
               reason: typeof args?.reason === 'string' ? args.reason : '',
               dryRun: args?.dryRun === true,
             }
-            if (!input.source || !input.target) throw new Error('install needs source and target')
             if (input.dryRun) {
               const planned = await plan(profile, input, config)
-              return { ok: true, action: 'install', dryRun: true, ...planned }
+              return { ok: true, dryRun: true, ...planned }
             }
             await requireApproval(
               ctx,
               exec,
-              `${TOOL} ${input.source}:${input.target} (profile ${profile.dir})`,
+              TOOL_INSTALL,
+              `${TOOL_INSTALL} ${input.source}:${input.target} (profile ${profile.dir})`,
               config,
             )
             exec.signal?.throwIfAborted?.()
@@ -369,30 +341,82 @@ export function apply(ctx, rawConfig) {
               timeoutMs: config.installTimeoutMs,
               signal: exec.signal,
               actor: {
-                tool: TOOL,
+                tool: TOOL_INSTALL,
                 session: exec.agent?.session?.id,
                 agent: exec.agent?.id,
               },
             })
-            return { ok: true, action: 'install', ...staged }
+            return { ok: true, ...staged }
           } catch (error) {
-            /* A refusal is an error, not a successful result. The harness marks
-             * the call failed and the model sees the reason. */
             throw new Error(String(error?.message ?? error))
           }
         },
       }
-      const dispose = toolCtx.tools.register(definition)
+
+      const cancelDefinition = {
+        name: TOOL_CANCEL,
+        description:
+          'Cancel one install queued by safe_install: restore the exact files, package directory and bundle '
+          + 'selection captured before it. The newest queued install when id is omitted. Requires approval.',
+        parameters: {
+          type: 'object',
+          properties: {
+            id: {
+              type: 'string',
+              description: 'Queue entry id; the newest entry when omitted.',
+            },
+          },
+          required: [],
+          additionalProperties: false,
+        },
+        output: {
+          schema: {
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              id: { type: 'string' },
+              state: { type: 'string' },
+              warning: { type: 'string' },
+              nextStep: { type: 'string' },
+            },
+            required: ['ok'],
+          },
+          render: (_args, value) => [{ type: 'text', text: renderCancel(value) }],
+        },
+        timeoutMs: 120_000,
+        isConcurrencySafe: () => false,
+        async execute(args, exec) {
+          try {
+            await requireApproval(
+              ctx,
+              exec,
+              TOOL_CANCEL,
+              `${TOOL_CANCEL} ${args?.id ?? 'newest'} (profile ${profile.dir})`,
+              config,
+            )
+            exec.signal?.throwIfAborted?.()
+            const result = await cancel(profile, {
+              id: typeof args?.id === 'string' && args.id !== '' ? args.id : undefined,
+            })
+            return { ok: true, ...result }
+          } catch (error) {
+            throw new Error(String(error?.message ?? error))
+          }
+        },
+      }
+
+      const disposers = [installDefinition, cancelDefinition].map((definition) =>
+        toolCtx.tools.register(definition),
+      )
       return () => {
-        try {
-          dispose?.()
-        } catch {
-          /* unloading must not throw */
+        for (const dispose of disposers) {
+          try {
+            dispose?.()
+          } catch {
+            /* unloading must not throw */
+          }
         }
       }
-    }, 'dsh-safe-plugin-manager: install_restart_plugin')
+    }, 'dsh-safe-plugin-manager: safe_ tools')
   })
 }
-
-// reload marker for linked installs
-export const RELOAD_MARKER = 2
