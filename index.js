@@ -23,6 +23,7 @@ export const name = 'dsh-safe-plugin-manager'
 
 const TOOL = 'install_restart_plugin'
 const ROUTE_STATUS = '/safe-install/status'
+const ROUTE_CANCEL = '/safe-install/cancel'
 
 /** @param {Record<string, any> | undefined} raw */
 function normalizeConfig(raw) {
@@ -103,6 +104,41 @@ function isLoopback(request) {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
 }
 
+/**
+ * A state-changing request must come from the application's own page: the
+ * Origin host has to equal the Host the request was sent to. This blocks a
+ * cross-site page from cancelling an install; a local process already has the
+ * user's file access, so it is not the boundary.
+ */
+function isSameOrigin(request) {
+  const origin = request.headers.origin
+  const host = request.headers.host
+  if (typeof origin !== 'string' || origin === '' || typeof host !== 'string' || host === '') return false
+  try {
+    return new URL(origin).host === host
+  } catch {
+    return false
+  }
+}
+
+function readBody(request, limit = 16 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+    request.on('data', (chunk) => {
+      size += chunk.length
+      if (size > limit) {
+        reject(new Error('request body too large'))
+        request.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    request.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    request.on('error', reject)
+  })
+}
+
 /** The panel only needs the summary, not backups or journal. */
 function cardStatus(snapshot) {
   const keep = ['restart-required', 'failed']
@@ -159,6 +195,32 @@ export function apply(ctx, rawConfig) {
   ctx.inject(['webServer'], (webCtx) => {
     webCtx.effect(() => {
       const routes = [
+        {
+          kind: 'exact',
+          method: 'POST',
+          path: ROUTE_CANCEL,
+          handler: async (request, response) => {
+            if (request.method !== 'POST') return sendJson(response, 405, { ok: false, error: 'method not allowed' })
+            if (!isLoopback(request) || !isSameOrigin(request)) {
+              return sendJson(response, 403, { ok: false, error: 'loopback same-origin only' })
+            }
+            let body = {}
+            try {
+              const raw = await readBody(request)
+              if (raw.trim() !== '') body = JSON.parse(raw)
+            } catch (error) {
+              return sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
+            }
+            try {
+              const result = await cancel(profile, {
+                id: typeof body?.id === 'string' && body.id !== '' ? body.id : undefined,
+              })
+              sendJson(response, 200, { ok: true, result })
+            } catch (error) {
+              sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
+            }
+          },
+        },
         {
           kind: 'exact',
           method: 'GET',

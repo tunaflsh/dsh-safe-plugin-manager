@@ -41,10 +41,11 @@ modules live and defeats the restart boundary.
   start.
 - **Restart**: the plugin verifies the installed version, the bundle state and the
   bundles this process started with, then records `verified` or `failed`.
-- **Cancel** is an Agent-tool action (`install_restart_plugin` with
-  `action: "cancel"`); it restores the exact files, package directory and
-  previous selection from the backup. For an update no bundle row changes, so a
-  cancel replaces files only.
+- **Cancel** on the panel restores the exact files, package directory and
+  previous selection from the backup; the POST is accepted only from this
+  application's own origin. The Agent can do the same with
+  `install_restart_plugin` `action: "cancel"`. For an update no bundle row
+  changes, so a cancel replaces files only.
 
 ## Limits
 

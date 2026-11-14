@@ -74,11 +74,21 @@ window.__ModuleLoader__.load({
       mode: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
       meta: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' },
       problems: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px', marginTop: '4px' },
+      button: {
+        flex: '0 0 auto',
+        border: '1px solid var(--dsw-alias-border-l2)',
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-primary)',
+        borderRadius: '8px',
+        padding: '4px 10px',
+        fontSize: '12px',
+        cursor: 'pointer',
+      },
       empty: { color: 'var(--dsw-alias-label-secondary)', padding: '28px 32px', fontSize: '13px' },
     }
 
     function Glyph(props) {
-      const [entries] = useEntries()
+      const [entries, reload] = useEntries()
       const size = props?.size ?? 16
       const color = pending(entries)
         ? 'var(--dsw-alias-state-warn-primary)'
@@ -112,7 +122,23 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function QueueRow({ entry }) {
+    function QueueRow({ entry, onCancelled }) {
+      const [busy, setBusy] = React.useState(false)
+      const cancel = async () => {
+        setBusy(true)
+        try {
+          await fetch('safe-install/cancel', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: entry.id }),
+          })
+          onCancelled?.()
+        } catch {
+          /* the poll will show the truth */
+        } finally {
+          setBusy(false)
+        }
+      }
       const problems = entry.verification?.problems ?? []
       return h(
         'li',
@@ -140,11 +166,16 @@ window.__ModuleLoader__.load({
               })
             : null,
         ),
+        h(
+          'button',
+          { type: 'button', style: styles.button, disabled: busy, onClick: cancel },
+          text('Cancel', '取消'),
+        ),
       )
     }
 
     function Panel() {
-      const [entries] = useEntries()
+      const [entries, reload] = useEntries()
 
       if (entries.length === 0) {
         return h('div', { style: styles.empty }, text('The restart queue is empty.', '重启队列为空。'))
@@ -166,7 +197,7 @@ window.__ModuleLoader__.load({
           'ul',
           { style: styles.list },
           entries.map((entry) =>
-            h(QueueRow, { key: entry.id, entry }),
+            h(QueueRow, { key: entry.id, entry, onCancelled: reload }),
           ),
         ),
       )

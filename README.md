@@ -57,11 +57,11 @@ live in.
 ## The sidebar entry
 
 A **Restart queue** row in the left sidebar carries a yellow dot while an install
-is waiting for a restart. Its panel lists each queued package, version and mode.
-Cancelling is an Agent-tool action — `install_restart_plugin` with
-`action: "cancel"` — not a UI button; the only HTTP surface is the row's
-read-only status feed, so nothing that changes the profile is reachable over the
-local server.
+is waiting for a restart. Its panel lists each queued package, version and mode,
+with a **Cancel** button. The panel's cancel POST is fenced to the application's
+own origin (loopback + `Origin` host equals `Host`), so a cross-site page cannot
+roll an install back. The same cancel is available to the Agent as
+`install_restart_plugin` with `action: "cancel"`.
 
 ## Install this plugin
 

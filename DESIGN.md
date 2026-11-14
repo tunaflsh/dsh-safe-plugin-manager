@@ -108,9 +108,10 @@ Shipped in this cut:
 - A **Restart queue** row in the left sidebar (`sidebar.panellist`) whose icon
   carries a yellow dot only while an install is `restart-required`, and a panel
   (`main`, key = the row id) listing the queued packages.
-- The row reads one loopback-only, read-only status route. Cancelling is the
-  Agent tool's `cancel` action, so no mutating HTTP endpoint exists; the host
-  reads the marker, never the session log.
+- The row reads one read-only status route; the panel's Cancel posts to a
+  same-origin, loopback-only route (`Origin` host must equal `Host`). The same
+  cancel is the Agent tool's `cancel` action. The host reads the marker, never
+  the session log.
 
 Not yet built, in the order they would pay off: a plan diff in the card, a
 verification-failed state with the problem list, a journal view, and an
