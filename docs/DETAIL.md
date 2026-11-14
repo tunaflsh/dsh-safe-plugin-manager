@@ -37,7 +37,7 @@ modules live and defeats the restart boundary.
 
 ## The sidebar entry and rollback
 
-- A **Safe installs** row in the left sidebar shows a yellow dot until the next
+- A **Restart queue** row in the left sidebar shows a yellow dot until the next
   start.
 - **Restart**: the plugin verifies the installed version, the bundle state and the
   bundles this process started with, then records `verified` or `failed`.
@@ -54,5 +54,5 @@ modules live and defeats the restart boundary.
   not work until their scripts run.
 - Verification runs after this plugin loads; a host that cannot start keeps the
   marker and the dot, and rollback is the recovery.
-- One pending install per profile.
+- Several installs can queue; each has its own backup and per-item roll back.
 - The plugin does not restart DSH, edit session data, or manage registry versions.

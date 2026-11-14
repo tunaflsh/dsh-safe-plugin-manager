@@ -64,7 +64,8 @@ install ──→ restart-required ──(next start, checks pass)──→ veri
                      └──(card: Roll back)──→ rolled-back
 ```
 
-`verify()` never mutates the composition. It reads the installed version and
+`verify()` walks every entry that was pending before this process started and
+never mutates the composition. Per entry it reads the installed version and
 files, the manager's `installed/enabled/error` fields, and membership in
 `profileContext.startedBundles`.
 
@@ -84,8 +85,8 @@ bundle and wrongly mark it failed.
 <profile>/package.json.lock    same writer lock the Harness manager takes
 ```
 
-One pending install per profile; a second call is refused until the first is
-verified or rolled back.
+Several installs can queue up; each entry keeps its own backup. A second
+install of the same package is refused until the first is verified or rolled back.
 
 ## Safety properties
 
@@ -104,7 +105,7 @@ verified or rolled back.
 
 Shipped in this cut:
 
-- A **Safe installs** row in the left sidebar (`sidebar.panellist`) whose icon
+- A **Restart queue** row in the left sidebar (`sidebar.panellist`) whose icon
   carries a yellow dot only while an install is `restart-required`, and a panel
   (`main`, key = the row id) with the package, version, next step and a
   **Roll back** action that calls the host route.
