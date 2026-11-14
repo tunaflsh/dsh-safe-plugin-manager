@@ -126,6 +126,10 @@ cut deliberately stops at one tool, one card, one route pair.
   fixture bundle, the card route returned `restart-required`, a restart produced
   `verified` with no problems, and the card's rollback route restored the
   profile and removed the fixture.
+- pnpm runs as a child of the Host, not of the agent sandbox, so it uses the
+  normal runtime directory. The drill that was started from a sandboxed shell
+  exported a writable `XDG_RUNTIME_DIR` for the test process only; the plugin
+  does not set one.
 - Not verified: visual rendering of the card in a browser (no browser control in
   this session); the client module is present in the boot graph and its route
   answers.
