@@ -57,9 +57,11 @@ live in.
 ## The sidebar entry
 
 A **Restart queue** row in the left sidebar carries a yellow dot while an install
-is waiting for a restart. Its panel shows the package, version and next step, plus
-**Cancel**, which restores the backup and the previous selection. The row reads
-a loopback-only host route; it never touches session data.
+is waiting for a restart. Its panel lists each queued package, version and mode.
+Cancelling is an Agent-tool action — `install_restart_plugin` with
+`action: "cancel"` — not a UI button; the only HTTP surface is the row's
+read-only status feed, so nothing that changes the profile is reachable over the
+local server.
 
 ## Install this plugin
 

@@ -52,7 +52,7 @@ next start
   ├─ startup verification: installed version, bundle state, started bundles
   └─ marker verified | failed
 card
-  └─ shows while restart-required; Cancel restores the snapshot
+  └─ shows while restart-required; cancel (tool) restores the snapshot
 ```
 
 ## State machine
@@ -61,7 +61,7 @@ card
 install ──→ restart-required ──(next start, checks pass)──→ verified
                      │
                      ├──(checks fail)──→ failed   (re-checked next start)
-                     └──(card: Cancel)──→ cancelled
+                     └──(tool: cancel)──→ cancelled
 ```
 
 `verify()` walks every entry that was pending before this process started and
@@ -107,10 +107,10 @@ Shipped in this cut:
 
 - A **Restart queue** row in the left sidebar (`sidebar.panellist`) whose icon
   carries a yellow dot only while an install is `restart-required`, and a panel
-  (`main`, key = the row id) with the package, version, next step and a
-  **Cancel** action that calls the host route.
-- The row's data route is loopback-only; the host reads the marker, never the
-  session log.
+  (`main`, key = the row id) listing the queued packages.
+- The row reads one loopback-only, read-only status route. Cancelling is the
+  Agent tool's `cancel` action, so no mutating HTTP endpoint exists; the host
+  reads the marker, never the session log.
 
 Not yet built, in the order they would pay off: a plan diff in the card, a
 verification-failed state with the problem list, a journal view, and an
@@ -126,7 +126,7 @@ cut deliberately stops at one tool, one card, one route pair.
   restores the dependency spec and the installed directory.
 - Real-instance drill (`DSH_HOME=/tmp/...`, `dsh spi --port 0`): tool staged a
   fixture bundle, the card route returned `restart-required`, a restart produced
-  `verified` with no problems, and the card's cancel route restored the
+  `verified` with no problems, and the tool's cancel action restored the
   profile and removed the fixture.
 - pnpm runs as a child of the Host, not of the agent sandbox, so it uses the
   normal runtime directory. The drill that was started from a sandboxed shell
