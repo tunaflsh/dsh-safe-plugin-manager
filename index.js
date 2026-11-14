@@ -246,10 +246,8 @@ export function apply(ctx, rawConfig) {
       const installDefinition = {
         name: TOOL_INSTALL,
         description:
-          'Install a DSH plugin bundle that must not be relied on until DSH restarts. Use it instead of '
-          + 'plugin_manager when the new code or a new bundle is intentionally deferred: the package is written, the '
-          + 'bundle is added to the profile selection, and the install stays queued until startup verification. '
-          + 'Requires approval.',
+          'Install a plugin bundle but defer activation until the next DSH start. Use it for a local build or a '
+          + 'version swap that must not load live; the install stays queued on the sidebar row. Requires approval.',
         parameters: {
           type: 'object',
           properties: {
