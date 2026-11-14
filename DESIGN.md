@@ -10,7 +10,7 @@ An additional install path for plugins whose activation needs a restart — a
 local build, a repacked artifact, or a version swap. It is not a replacement for
 `plugin_manager`: registry browsing, version listing, build-script approval,
 enable/disable and removal stay there. This plugin adds one Agent tool and one
-pending card. There is no CLI: everything is either the tool or the card.
+sidebar row. There is no CLI: everything is either the tool or the sidebar panel.
 
 ## The watched-files policy
 
@@ -104,10 +104,11 @@ verified or rolled back.
 
 Shipped in this cut:
 
-- A pending card above the composer (`conversation.composer.dock`) that appears
-  only while an install is `restart-required`: package and version, "restart DSH
-  to finish the install", and a **Roll back** action that calls the host route.
-- The card's data route is loopback-only; the host reads the marker, never the
+- A **Safe installs** row in the left sidebar (`sidebar.panellist`) whose icon
+  carries a yellow dot only while an install is `restart-required`, and a panel
+  (`main`, key = the row id) with the package, version, next step and a
+  **Roll back** action that calls the host route.
+- The row's data route is loopback-only; the host reads the marker, never the
   session log.
 
 Not yet built, in the order they would pay off: a plan diff in the card, a

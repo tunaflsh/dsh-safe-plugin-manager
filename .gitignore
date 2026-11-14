@@ -4,3 +4,4 @@ dist/
 *.tgz
 *.tmp
 .DS_Store
+.card-demo/

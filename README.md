@@ -1,6 +1,6 @@
 # dsh-safe-plugin-manager
 
-An Agent tool and a pending card for DSH plugin installs that **need a restart** —
+An Agent tool and a sidebar status row for DSH plugin installs that **need a restart** —
 a local tarball or package directory, an npm spec, or a GitHub repository.
 
 `plugin_manager` remains the normal path. This plugin covers the case where the
@@ -54,12 +54,12 @@ In the profile patch:
 `allowedRoots` defaults to `$HOME`; narrow it to the directory your artifacts
 live in.
 
-## The pending card
+## The sidebar entry
 
-A slim card in `conversation.composer.dock` appears only while an install is
-waiting for a restart: package, version, "restart DSH to finish the install",
-and **Roll back**, which restores the backup and the previous selection. The
-card reads a loopback-only host route; it never touches session data.
+A **Safe installs** row in the left sidebar carries a yellow dot while an install
+is waiting for a restart. Its panel shows the package, version and next step, plus
+**Roll back**, which restores the backup and the previous selection. The row reads
+a loopback-only host route; it never touches session data.
 
 ## Install this plugin
 
@@ -69,7 +69,7 @@ dsh plugin --profile <name> add file:/path/to/dsh-safe-plugin-manager
 pnpm pack && dsh plugin --profile <name> add file:/path/to/dsh-safe-plugin-manager-0.1.0.tgz
 ```
 
-Restart DSH and refresh the page for the card.
+Restart DSH and refresh the page for the sidebar row.
 
 ## Limits
 
@@ -89,6 +89,6 @@ npm test        # unit tests for source classification and plan decisions
 ```
 
 Layout: `index.js` (host plugin, tool, routes, startup verification), `client.js`
-(pending card), `lib/spec.js` (pure planning), `lib/installer.js`
+(sidebar row and panel), `lib/spec.js` (pure planning), `lib/installer.js`
 (install/rollback/verify/status), `lib/paths.js` (atomic writes, lock, journal).
 See [DESIGN.md](DESIGN.md) for the policy and the drill results.
