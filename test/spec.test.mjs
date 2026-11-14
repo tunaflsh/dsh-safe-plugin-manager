@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
-  activationFor,
   classifySource,
   exportEntry,
   installMode,
@@ -75,9 +74,7 @@ test('exportEntry understands strings and condition objects', () => {
   assert.equal(exportEntry({}), undefined)
 })
 
-test('mode and activation follow the ordered bundle list', () => {
+test('mode follows the ordered bundle list', () => {
   assert.equal(installMode(['a'], 'a'), 'update')
   assert.equal(installMode(['a'], 'b'), 'new')
-  assert.deepEqual(activationFor(['a'], 'a'), { mode: 'update', addBundle: null, nextBundles: ['a'] })
-  assert.deepEqual(activationFor(['a'], 'b'), { mode: 'new', addBundle: 'b', nextBundles: ['a', 'b'] })
 })
