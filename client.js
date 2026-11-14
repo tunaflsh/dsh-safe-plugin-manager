@@ -188,8 +188,8 @@ window.__ModuleLoader__.load({
           'p',
           { style: styles.subhead },
           text(
-            'Installs below finish on the next DSH start. Roll back one to restore the files and selection captured before it.',
-            '下列安装会在下次启动 DSH 时完成。回滚其中一项可恢复其安装前的文件与选择。',
+            'Installs below finish on the next DSH start.',
+            '下列安装会在下次启动 DSH 时完成。',
           ),
         ),
         h(
