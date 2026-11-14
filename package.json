@@ -1,0 +1,37 @@
+{
+  "name": "dsh-safe-plugin-manager",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agent tool for installing DSH plugins that need a restart: local tarball or package directory, npm, and GitHub sources, staged without live recomposition.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "bin": {
+    "dsh-safe-install": "./bin/dsh-safe-install.mjs"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "bin",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "README.md",
+    "DESIGN.md"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "check": "node --check index.js && node --check lib/paths.js && node --check lib/spec.js && node --check lib/installer.js && node --check lib/cli.js && node --check bin/dsh-safe-install.mjs",
+    "test": "node --test test/"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

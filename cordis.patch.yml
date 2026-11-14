@@ -1,0 +1,19 @@
+# dsh-safe-plugin-manager — bundle patch
+#
+# One Loader row. The profile's cordis.patch.yml can target `id: safe-plugin-manager`
+# to override `config` (the whole object is replaced, not deep-merged).
+#
+#   allowedRoots  absolute directories a local source may live under
+#                 (default: $HOME — tighten this to your artifact directory)
+#   runScripts    true runs package install scripts; default false keeps staging
+#                 free of unapproved code execution
+#   requireApproval  default true; every install asks the approval channel
+#   installTimeoutMs default 240000
+- insert:
+    - id: safe-plugin-manager
+      name: 'dsh-safe-plugin-manager'
+      config:
+        allowedRoots: []
+        runScripts: false
+        requireApproval: true
+        installTimeoutMs: 240000
