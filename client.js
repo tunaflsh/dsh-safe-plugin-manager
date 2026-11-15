@@ -19,8 +19,10 @@ window.__ModuleLoader__.load({
 
     let navigate = () => {}
 
-    function sessionLabel(id) {
-      const short = String(id ?? '').replace(/^session-/, '').slice(0, 8)
+    function sessionLabel(entry) {
+      const title = String(entry.actor?.sessionTitle ?? '').trim()
+      if (title !== '') return title.length > 40 ? `${title.slice(0, 40)}…` : title
+      const short = String(entry.actor?.session ?? '').replace(/^session-/, '').slice(0, 8)
       return short === '' ? '' : text(`Session ${short}`, `会话 ${short}`)
     }
 
@@ -183,13 +185,13 @@ window.__ModuleLoader__.load({
             ? h('div', { style: styles.meta, children: text('Verification failed', '校验失败') })
             : entry.state === 'verified'
               ? h('div', { style: styles.meta, children: text('Active — verified', '已生效') })
-              : h('div', { style: styles.meta, children: text('Applied — restart DSH to finish', '已应用 — 重启 DSH 完成') }),
+              : null,
           entry.reason ? h('div', { style: styles.meta, children: entry.reason }) : null,
           entry.actor?.session
             ? h(
                 'button',
                 { type: 'button', style: styles.session, onClick: () => navigate(entry.actor.session) },
-                sessionLabel(entry.actor.session),
+                sessionLabel(entry),
               )
             : null,
           entry.state === 'failed' && problems.length > 0
@@ -219,8 +221,8 @@ window.__ModuleLoader__.load({
           'p',
           { style: styles.subhead },
           text(
-            'These installs activate on the next DSH start. Revert removes a new bundle, or reinstalls the version an update replaced.',
-            '这些安装会在下次启动 DSH 时生效。还原会移除新插件，或重新安装更新前的版本。',
+            'These installs activate on the next DSH start.',
+            '这些安装会在下次启动 DSH 时生效。',
           ),
         ),
         h(
