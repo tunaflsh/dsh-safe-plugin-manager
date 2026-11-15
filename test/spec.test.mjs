@@ -78,3 +78,12 @@ test('mode follows the ordered bundle list', () => {
   assert.equal(installMode(['a'], 'a'), 'update')
   assert.equal(installMode(['a'], 'b'), 'new')
 })
+
+test('platform declarations reject native mismatch and admit wsl only on wsl', async () => {
+  const { platformProblem } = await import('../lib/spec.js')
+  assert.equal(platformProblem(['linux'], 'linux', false), undefined)
+  assert.match(platformProblem(['darwin'], 'linux', false), /this host is linux/)
+  assert.match(platformProblem(['wsl'], 'linux', false), /this host is linux/)
+  assert.equal(platformProblem(['wsl'], 'linux', true), undefined)
+  assert.match(platformProblem(['nope'], 'linux', true), /nonempty list/)
+})
