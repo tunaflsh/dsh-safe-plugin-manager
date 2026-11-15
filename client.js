@@ -21,8 +21,7 @@ window.__ModuleLoader__.load({
     function sessionLabel(entry) {
       const title = String(entry.sessionTitle ?? '').trim()
       if (title !== '') return title.length > 40 ? `${title.slice(0, 40)}…` : title
-      const short = String(entry.actor?.session ?? '').replace(/^session-/, '').slice(0, 8)
-      return short === '' ? '' : text(`Session ${short}`, `会话 ${short}`)
+      return String(entry.actor?.session ?? '')
     }
 
     function useEntries() {
