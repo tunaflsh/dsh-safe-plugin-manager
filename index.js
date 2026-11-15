@@ -156,6 +156,20 @@ function cardStatus(snapshot, ctx) {
   }
 }
 
+/** Count plugin entries whose import or lifecycle has not settled. */
+async function pendingLoaderTasks(ctx) {
+  try {
+    const loader = ctx.get?.('loader')
+    if (typeof loader?.getTasks !== 'function') return 0
+    if (loader.getTasks().length === 0) return 0
+    /* Give a slow composition a moment; a pending service waits forever. */
+    await new Promise((resolve) => setTimeout(resolve, 3_000))
+    return loader.getTasks().length
+  } catch {
+    return 0
+  }
+}
+
 /** Entry ids whose loaded module under the profile matches the file on disk. */
 export function confirmedLiveEntryIds(hmr, profileDir, entries) {
   if (typeof hmr?.profileModules !== 'function' || typeof hmr.files?.compare !== 'function') return []
@@ -199,9 +213,14 @@ export function apply(ctx, rawConfig) {
       const timer = setTimeout(async () => {
         try {
           const bundles = await managerCtx.pluginManager.listBundles().catch(() => undefined)
+          const pending = await pendingLoaderTasks(ctx)
           await verify(profile, {
             bundles,
             startedBundles: pc.startedBundles,
+            runtimeProblems:
+              pending > 0
+                ? [{ code: 'pending-services', message: `host still has ${pending} pending plugin task(s)` }]
+                : [],
             actor: { source: 'startup' },
             since: processStartedAt,
           })

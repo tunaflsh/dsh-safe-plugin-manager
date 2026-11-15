@@ -171,3 +171,18 @@ test('a live entry is committed at the next start', async (t) => {
   assert.equal(results[0].state, 'verified')
   assert.deepEqual(await queue(profile), [])
 })
+
+test('pending host services fail verification even when the bundle row looks right', async (t) => {
+  const { profile, dir } = await makeProfile(t)
+  await addInstalledPackage(dir, NAME, VERSION)
+  await setQueue(profile, [entryFor('entry-1', NAME, VERSION)])
+  const { results } = await verify(profile, {
+    bundles: running,
+    startedBundles: [NAME],
+    runtimeProblems: [{ code: 'pending-services', message: 'host still has 17 pending plugin task(s)' }],
+    since: Date.now() + 1000,
+  })
+  assert.equal(results[0].state, 'failed')
+  assert.ok(results[0].problems.some((problem) => problem.code === 'pending-services'))
+  assert.equal((await queue(profile))[0].state, 'failed')
+})
