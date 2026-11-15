@@ -29,7 +29,27 @@ await cp(source, dest, { recursive: true })
   return { command: process.execPath, args: [script] }
 }
 
-test('apply patches installBundle, activates after the call, and restores on dispose', async (t) => {
+/** A proxy with the Cordis traceable-service identity behavior. */
+function traceable(raw) {
+  let proxy
+  proxy = new Proxy(raw, {
+    get(target, prop) {
+      if (prop === Symbol.for('cordis.original')) return target
+      const value = target[prop]
+      return typeof value === 'function' ? (...args) => value.apply(proxy, args) : value
+    },
+    set(target, prop, value) {
+      target[prop] = value
+      return true
+    },
+    getOwnPropertyDescriptor(target, prop) {
+      return Object.getOwnPropertyDescriptor(target, prop)
+    },
+  })
+  return proxy
+}
+
+test('apply patches installBundle through a traceable proxy and restores it', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-service-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   await writeFile(path.join(dir, 'package.json'), JSON.stringify({
@@ -43,18 +63,30 @@ test('apply patches installBundle, activates after the call, and restores on dis
   }))
   await writeFile(path.join(bundle, 'index.js'), 'export {}\n')
   await writeFile(path.join(bundle, 'cordis.patch.yml'), '[]\n')
+  const bundle2 = path.join(dir, 'bundle2')
+  await mkdir(bundle2)
+  await writeFile(path.join(bundle2, 'package.json'), JSON.stringify({
+    name: 'dsh-service-demo2', version: '1.0.0', exports: './index.js',
+    dsh: { bundle: { patch: './cordis.patch.yml' } },
+  }))
+  await writeFile(path.join(bundle2, 'index.js'), 'export {}\n')
+  await writeFile(path.join(bundle2, 'cordis.patch.yml'), '[]\n')
   const pm = await fakePackageManager(dir)
 
-  let installCalls = 0
-  const manager = {
-    installBundle() { installCalls += 1 },
+  const raw = {
+    installBundle() { return { original: true } },
     removeBundle() { return { removed: true } },
     setBundleEnabled() { return { enabled: true } },
     setPluginEnabled() { return { enabled: true } },
     setVersionExemption() { return { ok: true } },
-    updateBundle() { return { updated: true } },
+    updateBundle: async function () {
+      await this.removeBundle('dsh-service-demo')
+      return this.installBundle(`file:${bundle2}`)
+    },
     listBundles: async () => [],
   }
+  const manager = traceable(raw)
+  const originals = Object.fromEntries(Object.keys(raw).map((name) => [name, raw[name]]))
   const disposers = []
   const managerCtx = {
     pluginManager: manager,
@@ -76,15 +108,20 @@ test('apply patches installBundle, activates after the call, and restores on dis
   }
 
   apply(ctx, { allowedRoots: [os.tmpdir()] })
-  const originalInstall = manager.installBundle
+  assert.notEqual(raw.installBundle, originals.installBundle)
   const result = await manager.installBundle(`file:${bundle}`)
   assert.equal(result.application, 'restart-required')
-  assert.equal(installCalls, 0)
   await new Promise((resolve) => setTimeout(resolve, 200))
   const manifest = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
   assert.ok(manifest.dsh.profile.bundles.includes('dsh-service-demo'))
   const store = JSON.parse(await readFile(path.join(dir, '.safe-install', 'pending.json'), 'utf8'))
   assert.equal(store.entries[0].state, 'restart-required')
+  assert.deepEqual(await manager.setVersionExemption('x', '1', true), { ok: true })
+  const updated = await manager.updateBundle('dsh-service-demo', '2.0.0')
+  assert.equal(updated.application, 'restart-required')
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  const afterUpdate = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
+  assert.ok(afterUpdate.dsh.profile.bundles.includes('dsh-service-demo2'))
   for (const dispose of disposers.reverse()) dispose?.()
-  assert.notEqual(manager.installBundle, originalInstall)
+  for (const name of Object.keys(originals)) assert.equal(raw[name], originals[name])
 })

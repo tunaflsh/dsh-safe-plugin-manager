@@ -147,6 +147,7 @@ export function confirmedLiveEntryIds(hmr, profileDir, entries) {
     return [...new Set([
       ...Object.keys(manifest?.dependencies ?? {}),
       ...Object.keys(manifest?.optionalDependencies ?? {}),
+      ...Object.keys(manifest?.peerDependencies ?? {}),
     ])]
   }
   const providerNames = (name) => {
@@ -176,16 +177,26 @@ export function confirmedLiveEntryIds(hmr, profileDir, entries) {
   for (const entry of entries) {
     if (entry.state !== 'restart-required' || typeof entry.package?.name !== 'string') continue
     const name = entry.package.name
-    if (isFresh(urlsUnder(name))) {
+    const own = urlsUnder(name)
+    const ownFresh = isFresh(own)
+    const declared = declaredDependencies(name)
+    const providers = providerNames(name).filter((provider) => declared.includes(provider))
+    /* A bundle's own fresh module is not enough when its patch names provider
+     * packages: every declared provider must also be loaded and fresh. */
+    const providersFresh = providers.length > 0 && providers.every((provider) => isFresh(urlsUnder(provider)))
+    if (providers.length > 0) {
+      if ((own.length === 0 || ownFresh) && providersFresh) ids.push(entry.id)
+      continue
+    }
+    if (ownFresh) {
       ids.push(entry.id)
       continue
     }
-    /* A patch-only bundle has no module of its own. Its patch names provider
-     * packages; every declared provider dependency must be loaded and fresh. */
-    const declared = declaredDependencies(name)
-    const providers = providerNames(name).filter((provider) => declared.includes(provider))
-    const groups = providers.length > 0 ? providers : declared
-    if (groups.length > 0 && groups.every((provider) => isFresh(urlsUnder(provider)))) ids.push(entry.id)
+    /* A patch-only bundle has no module of its own; fall back to its declared
+     * dependency packages. */
+    if (own.length === 0 && declared.length > 0 && declared.every((provider) => isFresh(urlsUnder(provider)))) {
+      ids.push(entry.id)
+    }
   }
   return ids
 }

@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { install, profileFromDir, queue, readStore, select, stage } from '../lib/installer.js'
+import { addPackage, install, profileFromDir, queue, readStore, select, stage } from '../lib/installer.js'
 
 /** A stand-in for pnpm: it copies a local directory into node_modules and saves the dependency. */
 function fakePackageManager(dir) {
@@ -17,18 +17,24 @@ const args = process.argv.slice(2)
 const add = args.indexOf('add')
 if (add < 0) process.exit(0)
 const spec = args[add + 1]
+const local = spec.startsWith('file:')
 const source = spec.replace(/^file:/, '')
-const manifest = JSON.parse(await readFile(path.join(source, 'package.json'), 'utf8'))
+const manifest = local
+  ? JSON.parse(await readFile(path.join(source, 'package.json'), 'utf8'))
+  : { name: 'registry-demo', version: '1.0.0' }
 const profile = process.cwd()
 await writeFile(path.join(profile, 'pm-argv.json'), JSON.stringify(args))
 const pkgPath = path.join(profile, 'package.json')
 const pkg = JSON.parse(await readFile(pkgPath, 'utf8'))
 pkg.dependencies = pkg.dependencies ?? {}
 pkg.dependencies[manifest.name] = spec
+if (process.env.FAKE_EXTRA_DEP) pkg.dependencies[process.env.FAKE_EXTRA_DEP] = '1.0.0'
 await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\\n')
-const dest = path.join(profile, 'node_modules', manifest.name)
-await mkdir(dest, { recursive: true })
-await cp(source, dest, { recursive: true })
+if (local) {
+  const dest = path.join(profile, 'node_modules', manifest.name)
+  await mkdir(dest, { recursive: true })
+  await cp(source, dest, { recursive: true })
+}
 `,
   ).then(() => script)
 }
@@ -160,4 +166,29 @@ test('an expected mismatch restores the profile and leaves no entry', async (t) 
   )
   assert.equal(await readFile(path.join(dir, 'package.json'), 'utf8'), before)
   assert.deepEqual((await readStore(profile)).entries, [])
+})
+
+test('expected rejects an extra direct dependency and rolls the profile back', async (t) => {
+  const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-pm-'))
+  t.after(() => rm(pmDir, { recursive: true, force: true }))
+  const { profile, dir } = await makeProfile(t, pmDir)
+  profile.packageManager.env = { ...(profile.packageManager.env ?? {}), FAKE_EXTRA_DEP: 'extra-pkg' }
+  const bundle = await makeBundle(t)
+  const before = await readFile(path.join(dir, 'package.json'), 'utf8')
+  await assert.rejects(
+    () => install(profile, { target: bundle }, { allowedRoots: [os.tmpdir()], expected: { name: 'dsh-apply-demo', version: '1.0.0' } }),
+    /unexpected dependency change: extra-pkg/,
+  )
+  assert.equal(await readFile(path.join(dir, 'package.json'), 'utf8'), before)
+  assert.deepEqual((await readStore(profile)).entries, [])
+})
+
+test('force is not added for a registry target', async (t) => {
+  const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-pm-'))
+  t.after(() => rm(pmDir, { recursive: true, force: true }))
+  const { profile, dir } = await makeProfile(t, pmDir)
+  await addPackage(profile, { kind: 'registry', spec: 'registry-demo@1.0.0' }, { force: true })
+  const argv = JSON.parse(await readFile(path.join(dir, 'pm-argv.json'), 'utf8'))
+  assert.ok(argv.includes('--save-exact'))
+  assert.ok(!argv.includes('--force'))
 })
