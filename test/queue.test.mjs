@@ -129,3 +129,19 @@ test('drop all keeps staged entries and removes the rest', async (t) => {
   const store = JSON.parse(await readFile(profile.paths.marker, 'utf8')).entries
   assert.deepEqual(store.map((item) => item.id), ['q-staged'])
 })
+
+test('queued entries say whether they are new or an update', async (t) => {
+  const { profile, dir } = await makeProfile(t)
+  const bundle = await makeBundle(t)
+  const queued = await stage(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  const store = JSON.parse(await readFile(path.join(dir, '.safe-install', 'pending.json'), 'utf8'))
+  const entry = store.entries.find((candidate) => candidate.id === queued.id)
+  assert.equal(entry.mode, 'new')
+
+  const manifest = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
+  manifest.dsh.profile.bundles.push('dsh-queue-demo')
+  await writeFile(path.join(dir, 'package.json'), JSON.stringify(manifest))
+  const update = await stage(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  const after = JSON.parse(await readFile(path.join(dir, '.safe-install', 'pending.json'), 'utf8'))
+  assert.equal(after.entries.find((candidate) => candidate.id === update.id).mode, 'update')
+})
