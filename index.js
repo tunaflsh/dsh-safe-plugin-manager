@@ -156,15 +156,18 @@ function cardStatus(snapshot, ctx) {
   }
 }
 
-/** Count plugin entries whose import or lifecycle has not settled. */
+/** Count unsettled plugin tasks; a missing core service counts as unsettled. */
 async function pendingLoaderTasks(ctx) {
   try {
-    const loader = ctx.get?.('loader')
-    if (typeof loader?.getTasks !== 'function') return 0
-    if (loader.getTasks().length === 0) return 0
+    const loader = ctx.loader ?? ctx.get?.('loader')
+    let count = typeof loader?.getTasks === 'function' ? loader.getTasks().length : 0
+    /* A pending fs provider leaves the whole profile half-composed. */
+    if (ctx.get?.('fs') === undefined) count = Math.max(count, 1)
+    if (count === 0) return 0
     /* Give a slow composition a moment; a pending service waits forever. */
     await new Promise((resolve) => setTimeout(resolve, 3_000))
-    return loader.getTasks().length
+    const after = typeof loader?.getTasks === 'function' ? loader.getTasks().length : 0
+    return Math.max(after, ctx.get?.('fs') === undefined ? 1 : 0)
   } catch {
     return 0
   }
