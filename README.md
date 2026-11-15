@@ -61,8 +61,8 @@ version, mode and reason, with a **Revert** button:
 - `restart-required` — installed, waiting for the next start;
 - `failed` — the verification problems, in red.
 
-A verified entry leaves the list. It can still be reverted by id with
-`safe_revert`.
+A verified entry is committed and removed from the queue. Undoing it after that
+is a normal `plugin_manager` uninstall or downgrade, not a revert.
 
 Revert is accepted only from this application's own origin (loopback + `Origin`
 host equals `Host`); the same action is the `safe_revert` tool.
