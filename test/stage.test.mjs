@@ -20,6 +20,7 @@ const spec = args[add + 1]
 const source = spec.replace(/^file:/, '')
 const manifest = JSON.parse(await readFile(path.join(source, 'package.json'), 'utf8'))
 const profile = process.cwd()
+await writeFile(path.join(profile, 'pm-argv.json'), JSON.stringify(args))
 const pkgPath = path.join(profile, 'package.json')
 const pkg = JSON.parse(await readFile(pkgPath, 'utf8'))
 pkg.dependencies = pkg.dependencies ?? {}
@@ -135,4 +136,28 @@ test('install without selection defers the bundle row until select', async (t) =
   assert.ok(after.dsh.profile.bundles.includes('dsh-apply-demo'))
   const store = await readStore(profile)
   assert.equal(store.entries.find((entry) => entry.id === result.id).state, 'restart-required')
+})
+
+test('a registry override reaches the package manager', async (t) => {
+  const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-pm-'))
+  t.after(() => rm(pmDir, { recursive: true, force: true }))
+  const { profile, dir } = await makeProfile(t, pmDir)
+  const bundle = await makeBundle(t)
+  await install(profile, { target: bundle }, { allowedRoots: [os.tmpdir()], registry: 'https://registry.example.test/' })
+  const argv = JSON.parse(await readFile(path.join(dir, 'pm-argv.json'), 'utf8'))
+  assert.ok(argv.includes('--registry=https://registry.example.test/'))
+})
+
+test('an expected mismatch restores the profile and leaves no entry', async (t) => {
+  const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-pm-'))
+  t.after(() => rm(pmDir, { recursive: true, force: true }))
+  const { profile, dir } = await makeProfile(t, pmDir)
+  const bundle = await makeBundle(t)
+  const before = await readFile(path.join(dir, 'package.json'), 'utf8')
+  await assert.rejects(
+    () => install(profile, { target: bundle }, { allowedRoots: [os.tmpdir()], expected: { name: 'dsh-apply-demo', version: '9.9.9' } }),
+    /expected 9\.9\.9/,
+  )
+  assert.equal(await readFile(path.join(dir, 'package.json'), 'utf8'), before)
+  assert.deepEqual((await readStore(profile)).entries, [])
 })
