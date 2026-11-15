@@ -79,7 +79,7 @@ window.__ModuleLoader__.load({
 
     const dotState = (entries) => {
       if (entries.some((entry) => entry.state === 'failed' || entry.state === 'stale')) return 'error'
-      if (entries.some((entry) => entry.state === 'restart-required' || entry.state === 'pending')) return 'warn'
+      if (entries.some((entry) => entry.state === 'restart-required' || entry.state === 'pending' || entry.state === 'installed')) return 'warn'
       return null
     }
 
@@ -179,7 +179,9 @@ window.__ModuleLoader__.load({
       const status =
         entry.state === 'pending'
           ? text('Queued', '已排队')
-          : entry.state === 'restart-required'
+          : entry.state === 'installed'
+            ? text('Installed (not selected)', '已安装（未启用）')
+            : entry.state === 'restart-required'
             ? text('Staged', '已暂存')
             : entry.state === 'live'
               ? text('Live', '已生效')
