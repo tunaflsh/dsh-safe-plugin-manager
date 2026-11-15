@@ -1,0 +1,3 @@
+- insert:
+    - id: deadlock-trigger2
+      name: 'dsh-deadlock-trigger2'
