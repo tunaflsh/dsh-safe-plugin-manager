@@ -25,7 +25,8 @@ There are no Agent tools and no panel actions.
 `lib/installer.js` keeps the queue/stage split for internal use:
 
 - `queue()` records a target and writes nothing.
-- `stage()` runs the package manager, writes the dependency and bundle row.
+- `stage()` runs the package manager and writes the dependency.
+- `select()` appends the bundle row and marks the entry `restart-required`.
 - `install()` is `queue()` + `stage()`.
 - `drop()` discards legacy/failed/stale records; it is not exposed.
 - `verify()` reads installed state, manager fields, `startedBundles` and
@@ -50,7 +51,8 @@ that fallback a successfully reloaded provider would stay `Staged` forever.
 
 ```
 plugin_manager install_bundle
-  → restart-required
+  → installed
+  → restart-required (select inside HMR's exclusive slot)
   → live        (fresh modules; committed at next start)
   → verified    (next start, removed)
   → failed / stale (visible until repaired)

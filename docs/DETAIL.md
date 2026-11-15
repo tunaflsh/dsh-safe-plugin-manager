@@ -7,10 +7,10 @@ recomposition are separated, and shows the result in a read-only panel.
 
 1. `plugin_manager install_bundle` approves the operation as usual.
 2. The patched method waits for any previous activation.
-3. The installer runs pnpm, saves the dependency and appends a new bundle row.
-   The entry becomes `restart-required`.
-4. The tool call returns. A host task then runs
-   `hmr.runExclusive(() => hmr.reconcileProfile())`.
+3. The installer runs pnpm and saves the dependency. The entry becomes
+   `installed`, without a bundle row.
+4. The tool call returns. A host task takes the profile lock, appends the bundle
+   row, and runs `hmr.runExclusive(() => hmr.reconcileProfile())`.
 5. `remove_bundle`, `set_bundle` and `set_plugin` wait for that activation.
 6. After reconciliation, HMR-fresh entries become `live`. Patch-only bundles are
    confirmed through their dependency modules.
