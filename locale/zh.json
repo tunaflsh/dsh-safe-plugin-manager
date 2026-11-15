@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "安全插件安装器",
-    "description": "需要重启才生效的 DSH 插件安装工具：本地 tarball 或包目录、npm、GitHub。安装会立即暂存；之后请尽快重启 DSH。",
+    "description": "需要重启的 DSH 插件安全安装路径。plugin_manager 的安装会先暂存，在工具调用之外重组并校验；如果条目仍为已暂存，请重启 DSH。",
     "detail": "docs/DETAIL.md"
   }
 }
