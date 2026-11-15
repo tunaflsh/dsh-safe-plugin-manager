@@ -40,10 +40,11 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 
 - A **Pending installs** row carries a dot while anything is pending, staged,
   failed or stale.
-- `pending` → **Stage** and **Drop**; the header offers **Stage all (n)**.
-- `restart-required` → "Staged — restart DSH as soon as possible; the next
-  recomposition may break DSH." No buttons.
-- `failed` / `stale` → the reason and **Drop** (record only).
+- `pending` → **Queued**, with **Stage** and **Drop**; the header offers
+  **Stage all (n)** and **Drop all (n)**.
+- `restart-required` → **Staged**; no buttons.
+- `failed` / `stale` → the verification or version-mismatch message in red, with
+  **Drop** (record only).
 - A verified install is committed and leaves the panel, either at start or live
   when HMR proves the running module matches the installed files.
 

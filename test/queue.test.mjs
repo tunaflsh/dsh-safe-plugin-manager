@@ -16,13 +16,13 @@ async function makeProfile(t) {
   return { profile: profileFromDir(dir), dir }
 }
 
-async function makeBundle(t) {
+async function makeBundle(t, name = 'dsh-queue-demo') {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-queue-bundle-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   await writeFile(
     path.join(dir, 'package.json'),
     JSON.stringify({
-      name: 'dsh-queue-demo',
+      name,
       version: '1.0.0',
       exports: './index.js',
       dsh: { bundle: { patch: './cordis.patch.yml' } },
@@ -92,4 +92,40 @@ test('a queued (unstaged) entry survives a start verification pass', async (t) =
   assert.equal(store.length, 1)
   assert.equal(store[0].id, queued.id)
   assert.equal(store[0].state, 'pending')
+})
+
+test('drop all removes every queued entry', async (t) => {
+  const { profile } = await makeProfile(t)
+  const first = await makeBundle(t, 'dsh-queue-first')
+  const second = await makeBundle(t, 'dsh-queue-second')
+  await stage(profile, { target: first }, { allowedRoots: [os.tmpdir()] })
+  await stage(profile, { target: second }, { allowedRoots: [os.tmpdir()] })
+  const result = await drop(profile, { all: true })
+  assert.equal(result.dropped.length, 2)
+  const store = JSON.parse(await readFile(profile.paths.marker, 'utf8')).entries
+  assert.equal(store.length, 0)
+})
+
+test('drop all keeps staged entries and removes the rest', async (t) => {
+  const { profile } = await makeProfile(t)
+  const at = new Date().toISOString()
+  const entry = (id, state) => ({
+    id,
+    state,
+    updatedAt: at,
+    target: { kind: 'local', spec: `file:/tmp/${id}` },
+    package: { name: id, version: '1.0.0' },
+  })
+  await mkdir(profile.paths.dir, { recursive: true })
+  await writeFile(
+    profile.paths.marker,
+    JSON.stringify({
+      schema: 3,
+      entries: [entry('q-pending', 'pending'), entry('q-failed', 'failed'), entry('q-stale', 'stale'), entry('q-staged', 'restart-required')],
+    }),
+  )
+  const result = await drop(profile, { all: true })
+  assert.deepEqual(result.dropped.map((item) => item.id).sort(), ['q-failed', 'q-pending', 'q-stale'])
+  const store = JSON.parse(await readFile(profile.paths.marker, 'utf8')).entries
+  assert.deepEqual(store.map((item) => item.id), ['q-staged'])
 })

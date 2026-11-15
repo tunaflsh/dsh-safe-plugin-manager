@@ -57,18 +57,18 @@ live in.
 
 A **Pending installs** row carries a dot while work is queued or staged.
 
-- `pending` — queued, nothing written; buttons **Stage** and **Drop**. The panel
-  header offers **Stage all**.
-- `restart-required` — staged; restart DSH as soon as possible (the panel
+- `pending` — **Queued**; nothing written. Buttons **Stage** and **Drop**; the
+  header offers **Stage all** and **Drop all**.
+- `restart-required` — **Staged**; restart DSH as soon as possible (the panel
   description carries the warning). No buttons.
-- `failed` — the verification problems; **Drop** removes the record only.
-- `stale` — the installed version moved away from the queued one; **Drop**
+- `failed` — the verification error in red; **Drop** removes the record only.
+- `stale` — the version-mismatch error in red, same style as `failed`; **Drop**
   removes the record only.
 
 Stage/Drop are accepted only from this application's own origin (loopback +
 `Origin` host equals `Host`). Queued entries persist across restarts until they
 are staged or dropped; `safe_drop` is the Agent's only queue action besides
-`safe_install`.
+`safe_install` (with `all: true` it drops every queued, failed or stale entry).
 
 ## Install this plugin
 

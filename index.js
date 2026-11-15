@@ -26,6 +26,7 @@ const ROUTE_EVENTS = '/safe-install/events'
 const ROUTE_STAGE = '/safe-install/stage'
 const ROUTE_STAGE_ALL = '/safe-install/stage-all'
 const ROUTE_DROP = '/safe-install/drop'
+const ROUTE_DROP_ALL = '/safe-install/drop-all'
 
 /** @param {Record<string, any> | undefined} raw */
 function normalizeConfig(raw) {
@@ -74,6 +75,9 @@ function renderInstall(value) {
 }
 
 function renderDrop(value) {
+  if (Array.isArray(value.dropped)) {
+    return `Dropped ${value.dropped.length} entr${value.dropped.length === 1 ? 'y' : 'ies'} from the queue; the profile is untouched.`
+  }
   return `Dropped ${value.package?.name ?? value.id} from the queue; the profile is untouched.`
 }
 
@@ -371,6 +375,24 @@ export function apply(ctx, rawConfig) {
             }
           },
         },
+        {
+          kind: 'exact',
+          method: 'POST',
+          path: ROUTE_DROP_ALL,
+          handler: async (request, response) => {
+            if (request.method !== 'POST') return sendJson(response, 405, { ok: false, error: 'method not allowed' })
+            if (!isLoopback(request) || !isSameOrigin(request)) {
+              return sendJson(response, 403, { ok: false, error: 'loopback same-origin only' })
+            }
+            try {
+              const result = await drop(profile, { all: true })
+              broadcast()
+              sendJson(response, 200, { ok: true, result })
+            } catch (error) {
+              sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
+            }
+          },
+        },
       ]
       const disposers = routes.map((route) => webCtx.webServer.register(route))
       return () => {
@@ -451,12 +473,13 @@ export function apply(ctx, rawConfig) {
       const dropDefinition = {
         name: TOOL_DROP,
         description:
-          'Discard a queued, failed or stale entry. Changes no profile files. The newest queued entry when id is '
-          + 'omitted. Requires approval.',
+          'Discard queued, failed or stale entries. Changes no profile files. The newest queued entry when id is '
+          + 'omitted; all=true drops every droppable entry. Requires approval.',
         parameters: {
           type: 'object',
           properties: {
             id: { type: 'string', description: 'Install id; the newest queued entry when omitted.' },
+            all: { type: 'boolean', description: 'Drop every queued, failed or stale entry.' },
           },
           required: [],
           additionalProperties: false,
@@ -482,6 +505,7 @@ export function apply(ctx, rawConfig) {
             exec.signal?.throwIfAborted?.()
             const result = await drop(profile, {
               id: typeof args?.id === 'string' && args.id !== '' ? args.id : undefined,
+              all: args?.all === true,
             })
             broadcast()
             return { ok: true, ...result }
