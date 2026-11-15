@@ -81,6 +81,8 @@ Restart DSH and refresh the page for the sidebar row.
   previous version from the registry or from the artifact copy in the queue.
 - Updating a package installed as `link:` is refused; update the checkout or
   reinstall it as a `file:` artifact first.
+- A repacked artifact with an unchanged version and path is re-installed (`--force`),
+  so a same-version rebuild is picked up; ordinary updates skip the force.
 - A revert refuses when something else changed that dependency since the
   install, and a failed revert restores the profile files it captured.
 - Artifact copies live only while an entry is revertible: removed on revert, and

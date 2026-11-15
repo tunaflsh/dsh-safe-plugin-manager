@@ -86,6 +86,9 @@ removed outside the installer is recorded as dropped.
   session proceeds.
 - **One writer**: an install/revert takes the profile lock and captures the
   profile files first, restoring them when the package manager fails.
+- **Force only for a re-pack**: `--force` is passed only when the recorded spec
+  is unchanged, so a repacked same-version artifact is re-copied while an
+  ordinary update does not force pnpm to redo its tree.
 - **Revert is a reinstall, not a snapshot restore**: a new bundle is removed; an
   update reinstalls the recorded previous spec (or its copied artifact), so
   later unrelated changes survive.
