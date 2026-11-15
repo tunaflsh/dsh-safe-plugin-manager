@@ -146,6 +146,7 @@ function cardStatus(snapshot) {
         selectionAdded: entry.selectionAdded === true,
         updatedAt: entry.updatedAt,
         reason: entry.reason ?? '',
+        actor: entry.actor ?? null,
         verification: entry.verification ?? null,
       })),
   }
@@ -269,7 +270,7 @@ export function apply(ctx, rawConfig) {
             },
             reason: {
               type: 'string',
-              description: 'Why this install needs a restart; recorded in the audit journal.',
+              description: 'Short note about this install.',
             },
           },
           required: ['source', 'target'],
