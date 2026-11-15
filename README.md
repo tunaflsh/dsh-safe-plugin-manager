@@ -64,8 +64,10 @@ version, mode and reason, with a **Revert** button:
 - `stale` — the installed version moved away from the queued one; its button is
   **Drop** (removes the queue record, not the package).
 
-A verified entry is committed and removed from the queue. Undoing it after that
-is a normal `plugin_manager` uninstall or downgrade, not a revert. The same drop
+A verified entry is committed and removed from the queue. A `restart-required`
+entry can also be committed live, but only when HMR confirms the running module
+matches the installed files. Undoing a committed install is a normal
+`plugin_manager` uninstall or downgrade, not a revert. The same drop
 is available to the Agent as `safe_drop`.
 
 Revert is accepted only from this application's own origin (loopback + `Origin`

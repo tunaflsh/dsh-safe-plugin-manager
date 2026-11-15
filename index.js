@@ -161,6 +161,21 @@ function cardStatus(snapshot, ctx) {
   }
 }
 
+/** Entry ids whose loaded module under the profile matches the file on disk. */
+export function confirmedLiveEntryIds(hmr, profileDir, entries) {
+  if (typeof hmr?.profileModules !== 'function' || typeof hmr.files?.compare !== 'function') return []
+  const loaded = hmr.profileModules([profileDir])
+  const ids = []
+  for (const entry of entries) {
+    if (entry.state !== 'restart-required' || typeof entry.package?.name !== 'string') continue
+    const marker = `/node_modules/${entry.package.name}/`
+    const urls = loaded.filter((url) => url.includes(marker))
+    if (urls.length === 0) continue
+    if (hmr.files.compare(urls).stale.size === 0) ids.push(entry.id)
+  }
+  return ids
+}
+
 export function apply(ctx, rawConfig) {
   const config = normalizeConfig(rawConfig)
   const pc = ctx.profileContext
@@ -218,29 +233,38 @@ export function apply(ctx, rawConfig) {
             if (!isLoopback(request)) return sendJson(response, 403, { ok: false, error: 'loopback only' })
             try {
               let snapshot = await status(profile)
-              /* A host recomposition can activate a `restart-required` bundle
-               * without a DSH restart, so its entry would never pass startup
-               * verification (`startedBundles` is fixed at start). Verify
-               * against the live composition when the panel reads the queue.
-               * The read must never fail: an unavailable plugin manager, or a
-               * verification error, falls back to the snapshot above. */
+              /* A recomposition can activate a `restart-required` bundle, but
+               * `listBundles()` reads the profile from disk: matching files do
+               * not prove the running module was replaced. Only commit an entry
+               * when HMR reports that the loaded module under the profile still
+               * matches the file on disk (nothing stale). Without that evidence
+               * the entry stays pending for the next start. */
               try {
                 const manager = ctx.get?.('pluginManager')
-                if (typeof manager?.listBundles === 'function') {
-                  const bundles = await manager.listBundles()
-                  if (Array.isArray(bundles)) {
-                    const { results } = await verify(profile, {
-                      bundles,
-                      startedBundles: [],
-                      requireStarted: false,
-                      /* A `since` just after now admits every existing entry
-                       * under the `appliedAt < since` rule, including ones
-                       * installed after this process started. */
-                      since: Date.now() + 1,
-                      actor: { source: 'live' },
-                    })
-                    snapshot = await status(profile)
-                    if (results.some((result) => result.state === 'verified')) broadcast()
+                const hmr = ctx.get?.('hmr')
+                if (
+                  typeof manager?.listBundles === 'function' &&
+                  typeof hmr?.profileModules === 'function' &&
+                  typeof hmr.files?.compare === 'function'
+                ) {
+                  const confirmed = confirmedLiveEntryIds(hmr, profile.dir, snapshot.entries)
+                  if (confirmed.length > 0) {
+                    const bundles = await manager.listBundles()
+                    if (Array.isArray(bundles)) {
+                      const { results } = await verify(profile, {
+                        bundles,
+                        startedBundles: [],
+                        requireStarted: false,
+                        /* A `since` just after now admits every existing entry
+                         * under the `appliedAt < since` rule, including ones
+                         * installed after this process started. */
+                        since: Date.now() + 1,
+                        only: confirmed,
+                        actor: { source: 'live' },
+                      })
+                      snapshot = await status(profile)
+                      if (results.some((result) => result.state === 'verified')) broadcast()
+                    }
                   }
                 }
               } catch (error) {

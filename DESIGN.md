@@ -47,6 +47,9 @@ safe_install
   └─ entry restart-required + journal
 next recomposition (restart or another bundle change)
   ├─ the new bundle row is loaded with the installed files
+panel read (status route)
+  ├─ HMR freshness gate: the loaded module under the profile must match disk
+  └─ only then live verification may commit the entry
 next start
   ├─ startup verification for entries installed before this process
   └─ verified | failed
@@ -69,6 +72,13 @@ Verification never mutates the composition. Per entry it reads the installed
 version and files, the manager's `installed/enabled/error` fields, and
 membership in `profileContext.startedBundles`. An entry whose dependency was
 removed outside the installer is recorded as dropped.
+
+The status route may also commit a `restart-required` entry after a
+recomposition, but only behind an HMR freshness gate: `listBundles()` reads the
+profile from disk, so matching files alone do not prove the running module was
+replaced. The gate asks HMR for the loaded module URLs under the profile and
+commits only when none of that bundle's modules is stale. Without HMR evidence,
+the entry waits for the next start.
 
 ## Data layout
 
