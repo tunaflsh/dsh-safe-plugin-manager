@@ -72,6 +72,17 @@ window.__ModuleLoader__.load({
       nameRow: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
       name: { fontWeight: '600' },
       mode: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' },
+      session: {
+        display: 'block',
+        marginTop: '2px',
+        padding: 0,
+        border: 'none',
+        background: 'transparent',
+        color: 'var(--dsw-alias-link)',
+        fontSize: '12px',
+        lineHeight: '18px',
+        cursor: 'pointer',
+      },
       meta: { color: 'var(--dsw-alias-label-secondary)', fontSize: '12px' },
       problems: { color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px', marginTop: '4px' },
       button: {
@@ -122,6 +133,13 @@ window.__ModuleLoader__.load({
       )
     }
 
+    let navigate = () => {}
+
+    function sessionLabel(id) {
+      const short = String(id ?? '').replace(/^session-/, '').slice(0, 8)
+      return short === '' ? '' : text(`Session ${short}`, `会话 ${short}`)
+    }
+
     function QueueRow({ entry, onCancelled }) {
       const [busy, setBusy] = React.useState(false)
       const cancel = async () => {
@@ -159,6 +177,17 @@ window.__ModuleLoader__.load({
             ? h('div', { style: styles.meta, children: text('Verification failed', '校验失败') })
             : null,
           entry.reason ? h('div', { style: styles.meta, children: entry.reason }) : null,
+          entry.actor?.session
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  style: styles.session,
+                  onClick: () => navigate(entry.actor.session),
+                },
+                sessionLabel(entry.actor.session),
+              )
+            : null,
           entry.state === 'failed' && problems.length > 0
             ? h('div', {
                 style: styles.problems,
@@ -204,8 +233,15 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots'],
+      inject: ['slots', 'uiWorkspace'],
       apply(ctx) {
+        navigate = (id) => {
+          try {
+            ctx.uiWorkspace?.openSession?.(id)
+          } catch {
+            /* an unknown session is not worth a crash */
+          }
+        }
         ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register(
             {
