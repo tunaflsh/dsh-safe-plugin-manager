@@ -59,8 +59,10 @@ waits for a restart (red once verification fails). Each entry shows its package,
 version, mode and reason, with a **Revert** button:
 
 - `restart-required` — installed, waiting for the next start;
-- `verified` — active;
 - `failed` — the verification problems, in red.
+
+A verified entry leaves the list. It can still be reverted by id with
+`safe_revert`.
 
 Revert is accepted only from this application's own origin (loopback + `Origin`
 host equals `Host`); the same action is the `safe_revert` tool.
