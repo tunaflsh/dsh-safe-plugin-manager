@@ -51,5 +51,6 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 - Verification runs after this plugin loads; a host that cannot start keeps the
   applied entry and the dot for diagnosis.
 - Revert of an update reinstalls the previous version; revert of a new bundle
-  removes it. Updating a `link:` package is refused.
+  removes it. Updating a `link:` package is refused, and a revert refuses when
+  the dependency changed after the install.
 - The plugin does not restart DSH, edit session data, or manage registry versions.

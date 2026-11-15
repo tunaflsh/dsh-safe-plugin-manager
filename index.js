@@ -274,6 +274,13 @@ export function apply(ctx, rawConfig) {
               config,
             )
             exec.signal?.throwIfAborted?.()
+            const sessionTitle = (() => {
+              try {
+                return ctx.get?.('sessionTitle')?.get?.(exec.agent?.session)?.title
+              } catch {
+                return undefined
+              }
+            })()
             const result = await install(
               profile,
               { target: args?.target, reason: typeof args?.reason === 'string' ? args.reason : '' },
@@ -282,7 +289,12 @@ export function apply(ctx, rawConfig) {
                 runScripts: config.runScripts,
                 timeoutMs: config.installTimeoutMs,
                 signal: exec.signal,
-                actor: { tool: TOOL_INSTALL, session: exec.agent?.session?.id, agent: exec.agent?.id },
+                actor: {
+                  tool: TOOL_INSTALL,
+                  session: exec.agent?.session?.id,
+                  agent: exec.agent?.id,
+                  sessionTitle,
+                },
               },
             )
             return { ok: true, ...result }

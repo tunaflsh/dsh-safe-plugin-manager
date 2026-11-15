@@ -80,6 +80,8 @@ Restart DSH and refresh the page for the sidebar row.
   previous version from the registry or from the artifact copy in the queue.
 - Updating a package installed as `link:` is refused; update the checkout or
   reinstall it as a `file:` artifact first.
+- A revert refuses when something else changed that dependency since the
+  install, and a failed revert restores the profile files it captured.
 - Install scripts are skipped unless `runScripts: true`.
 - No registry version listing, no enable/disable — use `plugin_manager`.
 - It does not restart DSH or write session data.

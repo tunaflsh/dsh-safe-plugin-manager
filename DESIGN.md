@@ -89,6 +89,9 @@ removed outside the installer is recorded as dropped.
   later unrelated changes survive.
 - **Linked packages are not updated**: an update whose current dependency is a
   `link:` fails before the package manager runs.
+- **Drift is refused**: a revert whose dependency no longer matches what the
+  install wrote stops before changing anything; a failed revert restores the
+  captured files.
 - **Allowlist**: local sources resolve under `config.allowedRoots`.
 - **No session writes**, no patch edits, no registry management.
 
