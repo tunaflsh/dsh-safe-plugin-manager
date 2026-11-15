@@ -143,6 +143,11 @@ cannot lose or resurrect an entry.
 - **Staged code breaks startup**: verification records `failed`, the row stays
   for diagnosis, and no revert exists; repair through `plugin_manager` or the
   profile by hand.
+- **A provider fails to import**: loader tasks stay pending (for example
+  `sandbox-local` fails, then `fs` and `sessionController` wait forever).
+  Startup verification counts unsettled tasks and a missing `fs` service and
+  records `pending-services`, so the entry is failed rather than committed even
+  though the bundle row looks installed and enabled.
 - **A recomposition activates a staged entry before the restart**: intended
   warning case; the provider swap can break DSH and needs a restart.
 
