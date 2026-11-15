@@ -78,8 +78,8 @@ window.__ModuleLoader__.load({
     }
 
     const dotState = (entries) => {
-      if (entries.some((entry) => entry.state === 'failed')) return 'error'
-      if (entries.some((entry) => entry.state === 'restart-required' || entry.state === 'stale')) return 'warn'
+      if (entries.some((entry) => entry.state === 'failed' || entry.state === 'stale')) return 'error'
+      if (entries.some((entry) => entry.state === 'restart-required' || entry.state === 'pending')) return 'warn'
       return null
     }
 
@@ -220,20 +220,16 @@ window.__ModuleLoader__.load({
           setBusy(null)
         }
       }
-      const problems = entry.verification?.problems ?? []
+      const messages = (entry.verification?.problems ?? []).map((problem) => problem.message).filter(Boolean)
       const label = entry.name
         ? `${entry.name}${entry.version ? `@${entry.version}` : ''}`
         : entry.target ?? 'install'
       const status =
-        entry.state === 'pending'
-          ? text('Queued — not written yet', '已排队 — 尚未写入')
-          : entry.state === 'restart-required'
-            ? text('Staged', '已暂存')
-            : entry.state === 'failed'
-              ? text('Verification failed', '校验失败')
-              : entry.state === 'stale'
-                ? text('Stale — installed version changed', '已过期 — 安装版本已变化')
-                : null
+        entry.state === 'pending' ? text('Queued', '已排队') : entry.state === 'restart-required' ? text('Staged', '已暂存') : null
+      const problem =
+        entry.state === 'failed' || entry.state === 'stale'
+          ? messages.join('; ') || text('verification failed', '校验失败')
+          : null
 
       return h(
         'li',
@@ -256,9 +252,7 @@ window.__ModuleLoader__.load({
                 sessionLabel(entry),
               )
             : null,
-          entry.state === 'failed' && problems.length > 0
-            ? h('div', { style: styles.problems, children: problems.map((problem) => problem.message).join('; ') })
-            : null,
+          problem ? h('div', { style: styles.problems, children: problem }) : null,
           error ? h('div', { style: styles.problems, children: error }) : null,
         ),
         h(
@@ -287,11 +281,26 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false)
       const [error, setError] = React.useState(null)
       const pending = entries.filter((entry) => entry.state === 'pending').length
+      const droppable = entries.filter(
+        (entry) => entry.state === 'pending' || entry.state === 'failed' || entry.state === 'stale',
+      ).length
       const stageAll = async () => {
         setBusy(true)
         setError(null)
         try {
           await post('safe-install/stage-all')
+          reload()
+        } catch (cause) {
+          setError(String(cause?.message ?? cause))
+        } finally {
+          setBusy(false)
+        }
+      }
+      const dropAll = async () => {
+        setBusy(true)
+        setError(null)
+        try {
+          await post('safe-install/drop-all')
           reload()
         } catch (cause) {
           setError(String(cause?.message ?? cause))
@@ -307,13 +316,24 @@ window.__ModuleLoader__.load({
           'div',
           { style: styles.headRow },
           h('h2', { style: styles.head, children: text('Pending installs', '待安装') }),
-          pending > 0
-            ? h(
-                'button',
-                { type: 'button', style: styles.button, disabled: busy, onClick: stageAll },
-                busy ? text('Staging…', '暂存中…') : text(`Stage all (${pending})`, `全部暂存（${pending}）`),
-              )
-            : null,
+          h(
+            'div',
+            { style: styles.actions },
+            pending > 0
+              ? h(
+                  'button',
+                  { type: 'button', style: styles.button, disabled: busy, onClick: stageAll },
+                  busy ? text('Staging…', '暂存中…') : text(`Stage all (${pending})`, `全部暂存（${pending}）`),
+                )
+              : null,
+            droppable > 0
+              ? h(
+                  'button',
+                  { type: 'button', style: styles.button, disabled: busy, onClick: dropAll },
+                  busy ? text('Dropping…', '丢弃中…') : text(`Drop all (${droppable})`, `全部丢弃（${droppable}）`),
+                )
+              : null,
+          ),
         ),
         h(
           'p',

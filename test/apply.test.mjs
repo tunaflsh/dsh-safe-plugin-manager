@@ -88,3 +88,20 @@ test('staging the same target again takes the re-pack path', async (t) => {
   const result = await apply(profile, {})
   assert.equal(result.staged.length, 1)
 })
+
+test('a failed apply restores the profile and leaves the entry queued', async (t) => {
+  const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-fail-'))
+  t.after(() => rm(pmDir, { recursive: true, force: true }))
+  const failing = path.join(pmDir, 'fail-pm.mjs')
+  await writeFile(failing, 'process.exit(3)\n')
+  const { profile, dir } = await makeProfile(t, pmDir)
+  profile.packageManager = { command: process.execPath, args: [failing] }
+  const bundle = await makeBundle(t)
+  await stage(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  const before = await readFile(path.join(dir, 'package.json'), 'utf8')
+  await assert.rejects(() => apply(profile, {}))
+  assert.equal(await readFile(path.join(dir, 'package.json'), 'utf8'), before)
+  const store = await readStore(profile)
+  assert.equal(store.entries.length, 1)
+  assert.equal(store.entries[0].state, 'pending')
+})

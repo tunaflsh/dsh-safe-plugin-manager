@@ -110,13 +110,39 @@ the entry waits for the next start.
 
 - A **Pending installs** row (`sidebar.panellist`) with a dot while anything is
   pending, staged, failed or stale.
-- Panel rows: `pending` shows **Stage** and **Drop**; the header has **Stage
-  all (n)**. `restart-required` shows "Staged — restart DSH as soon as possible;
-  the next recomposition may break DSH." `failed` and `stale` show the reason
-  and **Drop**. Verified entries leave the panel.
+- Panel rows: `pending` shows **Queued** with **Stage** and **Drop**; the
+  header has **Stage all (n)** and **Drop all (n)**. `restart-required` shows
+  **Staged** with no buttons. `failed` and `stale` show their verification
+  message in red, with **Drop**. Verified entries leave the panel.
 - The status feed is read-only; stage/stage-all/drop are same-origin POSTs and
   the same actions are the `safe_*` tools. SSE pushes a refresh after each
   action and after verification.
+
+## Failure modes
+
+Stage and drop are serialized with the profile writer lock; `apply` reads the
+queue only after taking it, so a `safe_install` or `safe_drop` racing a stage
+cannot lose or resurrect an entry.
+
+- **Stage fails in the package manager** (missing artifact, pnpm error, network):
+  the captured profile files are restored, the entry stays `pending`, and the
+  error is returned. Tested with a failing package manager.
+- **Version mismatch after install** (pnpm kept a stale copy): the package
+  directory is removed and the add retried; a second mismatch fails and restores
+  the profile files. The installed tree may keep the bad copy for the next
+  attempt.
+- **Linked package or invalid bundle**: refused before any write; the entry
+  stays `pending`.
+- **Lock held by a live host**: stage/drop wait up to 30 s, then fail with the
+  holder's pid; a dead holder's lock is taken over automatically.
+- **Drop a staged entry**: refused; only queued, failed and stale entries are
+  droppable. Drop all skips staged entries.
+- **Drop all with nothing droppable**: refused with "nothing to drop".
+- **Staged code breaks startup**: verification records `failed`, the row stays
+  for diagnosis, and no revert exists; repair through `plugin_manager` or the
+  profile by hand.
+- **A recomposition activates a staged entry before the restart**: intended
+  warning case; the provider swap can break DSH and needs a restart.
 
 ## Test plan and what was run
 
