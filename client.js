@@ -230,7 +230,7 @@ window.__ModuleLoader__.load({
           : entry.state === 'restart-required'
             ? text('Staged', '已暂存')
             : entry.state === 'live'
-              ? text('Live — no breakage detected', '已生效 — 未检测到损坏')
+              ? text('Live', '已生效')
               : null
       const problem =
         entry.state === 'failed' || entry.state === 'stale'
