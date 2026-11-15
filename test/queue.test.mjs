@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { drop, profileFromDir, stage, verify } from '../lib/installer.js'
+import { drop, profileFromDir, queue, verify } from '../lib/installer.js'
 
 async function makeProfile(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-queue-'))
@@ -33,11 +33,11 @@ async function makeBundle(t, name = 'dsh-queue-demo') {
   return dir
 }
 
-test('staging a target only queues it and leaves the profile alone', async (t) => {
+test('queueing a target only queues it and leaves the profile alone', async (t) => {
   const { profile, dir } = await makeProfile(t)
   const bundle = await makeBundle(t)
   const before = await readFile(path.join(dir, 'package.json'), 'utf8')
-  const result = await stage(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  const result = await queue(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
   assert.equal(result.state, 'pending')
   assert.equal(await readFile(path.join(dir, 'package.json'), 'utf8'), before)
   assert.equal(result.package.name, 'dsh-queue-demo')
@@ -47,7 +47,7 @@ test('dropping a queued entry removes it without touching the profile', async (t
   const { profile, dir } = await makeProfile(t)
   const bundle = await makeBundle(t)
   const before = await readFile(path.join(dir, 'package.json'), 'utf8')
-  const queued = await stage(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  const queued = await queue(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
   const dropped = await drop(profile, { id: queued.id })
   assert.equal(dropped.state, 'dropped')
   assert.equal(await readFile(path.join(dir, 'package.json'), 'utf8'), before)
@@ -81,7 +81,7 @@ test('a staged entry cannot be dropped', async (t) => {
 test('a queued (unstaged) entry survives a start verification pass', async (t) => {
   const { profile } = await makeProfile(t)
   const bundle = await makeBundle(t)
-  const queued = await stage(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  const queued = await queue(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
   const { results } = await verify(profile, {
     bundles: [],
     startedBundles: [],
@@ -98,8 +98,8 @@ test('drop all removes every queued entry', async (t) => {
   const { profile } = await makeProfile(t)
   const first = await makeBundle(t, 'dsh-queue-first')
   const second = await makeBundle(t, 'dsh-queue-second')
-  await stage(profile, { target: first }, { allowedRoots: [os.tmpdir()] })
-  await stage(profile, { target: second }, { allowedRoots: [os.tmpdir()] })
+  await queue(profile, { target: first }, { allowedRoots: [os.tmpdir()] })
+  await queue(profile, { target: second }, { allowedRoots: [os.tmpdir()] })
   const result = await drop(profile, { all: true })
   assert.equal(result.dropped.length, 2)
   const store = JSON.parse(await readFile(profile.paths.marker, 'utf8')).entries
@@ -133,7 +133,7 @@ test('drop all keeps staged entries and removes the rest', async (t) => {
 test('queued entries say whether they are new or an update', async (t) => {
   const { profile, dir } = await makeProfile(t)
   const bundle = await makeBundle(t)
-  const queued = await stage(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  const queued = await queue(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
   const store = JSON.parse(await readFile(path.join(dir, '.safe-install', 'pending.json'), 'utf8'))
   const entry = store.entries.find((candidate) => candidate.id === queued.id)
   assert.equal(entry.mode, 'new')
@@ -141,7 +141,7 @@ test('queued entries say whether they are new or an update', async (t) => {
   const manifest = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
   manifest.dsh.profile.bundles.push('dsh-queue-demo')
   await writeFile(path.join(dir, 'package.json'), JSON.stringify(manifest))
-  const update = await stage(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  const update = await queue(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
   const after = JSON.parse(await readFile(path.join(dir, '.safe-install', 'pending.json'), 'utf8'))
   assert.equal(after.entries.find((candidate) => candidate.id === update.id).mode, 'update')
 })

@@ -6,7 +6,7 @@ user asks.
 `plugin_manager` is the right tool for ordinary installs. This plugin exists for
 the case where live activation is the problem: a local build, a repacked
 artifact, or a version swap where the running process must keep its current
-code. `safe_install` queues without touching the profile; the panel's **Stage**
+code. `safe_install` stages immediately and touches the profile; the panel's **Stage**
 (or **Stage all**) writes it; DSH must then restart soon.
 
 ## Target forms
@@ -23,15 +23,12 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 
 ## What happens on a call
 
-1. `safe_install` asks for approval, validates the target, and queues it. The
-   profile is untouched: no dependency, no bundle row, no package files.
-2. The user stages it: **Stage** on the row, or **Stage all**. Staging is a
-   panel action; the Agent cannot write the profile. Queued entries persist
-   across restarts until staged or dropped.
-3. Staging writes the profile: pnpm runs, the dependency is saved, and a new
-   bundle row is appended for a new bundle. The entry becomes
-   `restart-required`.
-4. Restart DSH as soon as possible. A staged install is armed: the next
+1. `safe_install` asks for approval, validates the target, and stages it immediately:
+   pnpm runs, the dependency is saved, and a new bundle row is appended for a new
+   bundle. The entry becomes `restart-required`; there is no queued step.
+2. Queued entries left by an older version can still be staged with **Stage** /
+   **Stage all** or dropped. Nothing new is queued by the tool.
+3. Restart DSH as soon as possible. A staged install is armed: the next
    recomposition can load it, and a provider swap can break DSH.
 5. The next start verifies and commits it, or records a failure. A moved
    installed version becomes `stale`; **Drop** removes the record.
