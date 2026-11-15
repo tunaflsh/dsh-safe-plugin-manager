@@ -226,7 +226,9 @@ window.__ModuleLoader__.load({
             ? h('div', { style: styles.meta, children: text('Verification failed', '校验失败') })
             : entry.state === 'verified'
               ? h('div', { style: styles.meta, children: text('Active — verified', '已生效') })
-              : null,
+              : entry.state === 'stale'
+                ? h('div', { style: styles.meta, children: text('Stale — installed version changed', '已过期 — 安装版本已变化') })
+                : null,
           entry.reason ? h('div', { style: styles.meta, children: entry.reason }) : null,
           entry.actor?.session
             ? h(

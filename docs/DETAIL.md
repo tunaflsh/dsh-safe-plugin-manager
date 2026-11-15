@@ -37,7 +37,8 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 - A **Pending installs** row in the left sidebar shows a dot while an entry is
   `restart-required` or `failed` (red).
 - `restart-required` → "restart DSH to finish"; `failed` → the verification
-  problems. A verified install is committed and leaves the queue.
+  problems; `stale` → the installed version changed. A verified install is
+  committed and leaves the queue.
 - Every entry has **Revert**, accepted only from this application's own origin;
   the Agent has the same action as `safe_revert`.
 

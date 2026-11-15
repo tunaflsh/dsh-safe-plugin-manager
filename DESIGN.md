@@ -60,6 +60,7 @@ safe_revert / panel Revert
 ```
 install ──→ restart-required ──(next start)──→ verified (committed, removed)
                      │
+                     ├──(version moved)──→ stale
                      ├──(checks fail)──→ failed
                      └──(revert)──→ reverted
 ```
