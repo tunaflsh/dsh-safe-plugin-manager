@@ -70,8 +70,8 @@ function renderInstall(value) {
 }
 
 function renderRevert(value) {
-  if (value.state === 'reverted') return `Reverted ${value.id}; the package is no longer installed.`
-  return `Reverted to ${value.package.name}@${value.package.version}. ${value.nextStep}`
+  if (value.package?.name) return `Reverted ${value.package.name}@${value.package.version}. ${value.nextStep}`
+  return `Reverted ${value.id}.`
 }
 
 function sendJson(response, statusCode, value) {

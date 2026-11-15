@@ -17,8 +17,9 @@ new code or a new bundle must not be relied on until DSH restarts.
    sidebar row carries a dot meanwhile.
 4. **Revert** undoes an entry at any time: a new bundle is removed again
    (selection, dependency, package), and an update reinstalls the recorded
-   previous version. The revert itself is a live install and needs its own
-   restart when it changes a version.
+   previous version. The running host never left the previous version, so a
+   reverted update needs no restart. A local artifact is copied into the queue
+   at install time, so a revert still works after the original file is gone.
 
 ## Target forms
 
@@ -76,7 +77,9 @@ Restart DSH and refresh the page for the sidebar row.
 ## Limits
 
 - A revert of a new bundle removes it; a revert of an update reinstalls the
-  previous version, which is itself a live install and needs a restart.
+  previous version from the registry or from the artifact copy in the queue.
+- Updating a package installed as `link:` is refused; update the checkout or
+  reinstall it as a `file:` artifact first.
 - Install scripts are skipped unless `runScripts: true`.
 - No registry version listing, no enable/disable — use `plugin_manager`.
 - It does not restart DSH or write session data.
