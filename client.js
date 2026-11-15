@@ -15,12 +15,11 @@ window.__ModuleLoader__.load({
     const SLOT_ID = 'safe-install'
     const zh = () => (navigator.language || '').toLowerCase().startsWith('zh')
     const text = (en, cn) => (zh() ? cn : en)
-    const POLL_MS = 15_000
 
     let navigate = () => {}
 
     function sessionLabel(entry) {
-      const title = String(entry.sessionTitle ?? entry.actor?.sessionTitle ?? '').trim()
+      const title = String(entry.sessionTitle ?? '').trim()
       if (title !== '') return title.length > 40 ? `${title.slice(0, 40)}…` : title
       const short = String(entry.actor?.session ?? '').replace(/^session-/, '').slice(0, 8)
       return short === '' ? '' : text(`Session ${short}`, `会话 ${short}`)
@@ -40,8 +39,6 @@ window.__ModuleLoader__.load({
       }, [])
       React.useEffect(() => {
         void load()
-        const timer = setInterval(load, POLL_MS)
-        return () => clearInterval(timer)
       }, [load])
       return [entries, load]
     }
