@@ -20,8 +20,6 @@ import {
 export const name = 'dsh-safe-plugin-manager'
 
 const TOOL_INSTALL = 'safe_install'
-const TOOL_STAGE = 'safe_stage'
-const TOOL_STAGE_ALL = 'safe_stage_all'
 const TOOL_DROP = 'safe_drop'
 const ROUTE_STATUS = '/safe-install/status'
 const ROUTE_EVENTS = '/safe-install/events'
@@ -72,18 +70,7 @@ async function requireApproval(ctx, exec, toolName, reason, config) {
 
 function renderInstall(value) {
   const what = value.package?.name ? `${value.package.name}@${value.package.version}` : value.target
-  return `Queued ${what}. Nothing is written yet: press Stage or Stage all in Pending installs.`
-}
-
-function renderStage(value) {
-  const staged = Array.isArray(value.staged) ? value.staged : []
-  const first = staged[0]
-  const what = staged.length > 1
-    ? `${staged.length} installs`
-    : first?.package?.name
-      ? `${first.package.name}@${first.package.version}`
-      : value.id ?? 'install'
-  return `Staged ${what}. Restart DSH as soon as possible: the next recomposition may activate it and break DSH.`
+  return `Queued ${what} — not installed. Staging is a user action in Pending installs; after it, a restart is required soon.`
 }
 
 function renderDrop(value) {
@@ -461,88 +448,6 @@ export function apply(ctx, rawConfig) {
         },
       }
 
-      const stageDefinition = {
-        name: TOOL_STAGE,
-        description:
-          'Write one queued install into the profile. Restart DSH as soon as possible afterwards: the next '
-          + 'recomposition may activate it and break DSH. The newest queued entry when id is omitted. '
-          + 'Requires approval.',
-        parameters: {
-          type: 'object',
-          properties: {
-            id: { type: 'string', description: 'Queued install id; the newest queued entry when omitted.' },
-          },
-          required: [],
-          additionalProperties: false,
-        },
-        output: {
-          schema: {
-            type: 'object',
-            properties: {
-              ok: { type: 'boolean' },
-              staged: { type: 'array' },
-              nextStep: { type: 'string' },
-            },
-            required: ['ok'],
-          },
-          render: (_args, value) => [{ type: 'text', text: renderStage(value) }],
-        },
-        timeoutMs: 300_000,
-        isConcurrencySafe: () => false,
-        async execute(args, exec) {
-          try {
-            await requireApproval(ctx, exec, TOOL_STAGE, `${TOOL_STAGE} ${args?.id ?? 'newest queued'}`, config)
-            exec.signal?.throwIfAborted?.()
-            const result = await activate(
-              profile,
-              { id: typeof args?.id === 'string' && args.id !== '' ? args.id : undefined },
-              { runScripts: config.runScripts, timeoutMs: config.installTimeoutMs, signal: exec.signal },
-            )
-            broadcast()
-            return { ok: true, ...result }
-          } catch (error) {
-            throw new Error(String(error?.message ?? error))
-          }
-        },
-      }
-
-      const stageAllDefinition = {
-        name: TOOL_STAGE_ALL,
-        description:
-          'Write every queued install into the profile. Restart DSH as soon as possible afterwards: the next '
-          + 'recomposition may activate them and break DSH. Requires approval.',
-        parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
-        output: {
-          schema: {
-            type: 'object',
-            properties: {
-              ok: { type: 'boolean' },
-              staged: { type: 'array' },
-              nextStep: { type: 'string' },
-            },
-            required: ['ok'],
-          },
-          render: (_args, value) => [{ type: 'text', text: renderStage(value) }],
-        },
-        timeoutMs: 600_000,
-        isConcurrencySafe: () => false,
-        async execute(_args, exec) {
-          try {
-            await requireApproval(ctx, exec, TOOL_STAGE_ALL, `${TOOL_STAGE_ALL} (profile ${profile.dir})`, config)
-            exec.signal?.throwIfAborted?.()
-            const result = await activate(profile, {}, {
-              runScripts: config.runScripts,
-              timeoutMs: config.installTimeoutMs,
-              signal: exec.signal,
-            })
-            broadcast()
-            return { ok: true, ...result }
-          } catch (error) {
-            throw new Error(String(error?.message ?? error))
-          }
-        },
-      }
-
       const dropDefinition = {
         name: TOOL_DROP,
         description:
@@ -586,7 +491,7 @@ export function apply(ctx, rawConfig) {
         },
       }
 
-      const disposers = [installDefinition, stageDefinition, stageAllDefinition, dropDefinition].map((definition) => toolCtx.tools.register(definition))
+      const disposers = [installDefinition, dropDefinition].map((definition) => toolCtx.tools.register(definition))
       return () => {
         for (const dispose of disposers) {
           try {

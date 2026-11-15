@@ -1,6 +1,6 @@
 # dsh-safe-plugin-manager
 
-Agent tools (`safe_install`, `safe_stage`, `safe_stage_all`, `safe_drop`) and a sidebar panel for DSH plugin installs
+Agent tools (`safe_install`, `safe_drop`) and a sidebar panel for DSH plugin installs
 that **need a restart** — a local tarball or package directory, an npm spec, or a Git source.
 
 `plugin_manager` remains the normal path. This plugin covers the case where the
@@ -11,8 +11,8 @@ new code or a new bundle must not be relied on until DSH restarts.
 1. `safe_install` validates the target and **queues it**. Nothing in the
    profile is written: no dependency, no bundle row, no package files.
 2. The user stages it from the panel — one row with **Stage**, or **Stage all**
-   for every queued entry. `safe_stage` / `safe_stage_all` do the same from the
-   Agent.
+   for every queued entry. Staging is a panel action only; the Agent cannot
+   write the profile.
 3. Staging writes the profile: the package manager runs, the dependency is
    saved, and a new bundle is appended to the selection. The entry becomes
    `restart-required`.
@@ -59,14 +59,16 @@ A **Pending installs** row carries a dot while work is queued or staged.
 
 - `pending` — queued, nothing written; buttons **Stage** and **Drop**. The panel
   header offers **Stage all**.
-- `restart-required` — staged; restart DSH as soon as possible. No buttons.
+- `restart-required` — staged; restart DSH as soon as possible (the panel
+  description carries the warning). No buttons.
 - `failed` — the verification problems; **Drop** removes the record only.
 - `stale` — the installed version moved away from the queued one; **Drop**
   removes the record only.
 
 Stage/Drop are accepted only from this application's own origin (loopback +
-`Origin` host equals `Host`); the same actions are the `safe_stage`,
-`safe_stage_all` and `safe_drop` tools.
+`Origin` host equals `Host`). Queued entries persist across restarts until they
+are staged or dropped; `safe_drop` is the Agent's only queue action besides
+`safe_install`.
 
 ## Install this plugin
 
