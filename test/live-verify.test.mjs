@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+
+import { profileFromDir, verify } from '../lib/installer.js'
+
+const NAME = 'dsh-live-demo'
+const VERSION = '1.2.3'
+
+async function makeProfile(t) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-live-verify-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  return { profile: profileFromDir(dir), dir }
+}
+
+/** A valid installed bundle: the installer also checks the entry and patch files. */
+async function addInstalledPackage(dir, name, version) {
+  const pkg = path.join(dir, 'node_modules', name)
+  await mkdir(pkg, { recursive: true })
+  await writeFile(
+    path.join(pkg, 'package.json'),
+    JSON.stringify({
+      name,
+      version,
+      exports: './index.js',
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }),
+  )
+  await writeFile(path.join(pkg, 'index.js'), 'export {}\n')
+  await writeFile(path.join(pkg, 'cordis.patch.yml'), '[]\n')
+}
+
+function entryFor(id, name, entryVersion) {
+  const at = new Date().toISOString()
+  return {
+    id,
+    state: 'restart-required',
+    createdAt: at,
+    updatedAt: at,
+    appliedAt: at,
+    target: { kind: 'registry', spec: `${name}@${entryVersion}` },
+    package: { name, version: entryVersion },
+    attempts: [],
+  }
+}
+
+async function setQueue(profile, entries) {
+  await mkdir(profile.paths.dir, { recursive: true })
+  await writeFile(profile.paths.marker, JSON.stringify({ schema: 3, entries }))
+}
+
+async function queue(profile) {
+  return JSON.parse(await readFile(profile.paths.marker, 'utf8')).entries
+}
+
+/** The call the status route makes: every entry, no start-list requirement. */
+function liveVerify(profile, bundles) {
+  return verify(profile, {
+    bundles,
+    startedBundles: [],
+    requireStarted: false,
+    since: Date.now() + 1,
+    actor: { source: 'live' },
+  })
+}
+
+const running = [{ name: NAME, installed: true, enabled: true }]
+
+test('live verification commits an entry whose bundle is installed and selected', async (t) => {
+  const { profile, dir } = await makeProfile(t)
+  await addInstalledPackage(dir, NAME, VERSION)
+  await setQueue(profile, [entryFor('entry-1', NAME, VERSION)])
+
+  const { results } = await liveVerify(profile, running)
+
+  assert.equal(results.length, 1)
+  assert.equal(results[0].state, 'verified')
+  assert.deepEqual(results[0].problems, [])
+  /* writeStore drops verified entries: the install is committed. */
+  assert.deepEqual(await queue(profile), [])
+})
+
+test('a live check that cannot confirm the bundle leaves the entry restart-required', async (t) => {
+  const misses = [
+    { label: 'bundle missing', bundles: [], code: 'not-listed' },
+    { label: 'bundle not installed', bundles: [{ name: NAME, installed: false, enabled: true }], code: 'not-installed' },
+    { label: 'bundle disabled', bundles: [{ name: NAME, installed: true, enabled: false }], code: 'not-selected' },
+    { label: 'bundle errored', bundles: [{ name: NAME, installed: true, enabled: true, error: 'boom' }], code: 'load-error' },
+  ]
+
+  for (const miss of misses) {
+    await t.test(miss.label, async (t2) => {
+      const { profile, dir } = await makeProfile(t2)
+      await addInstalledPackage(dir, NAME, VERSION)
+      await setQueue(profile, [entryFor('entry-1', NAME, VERSION)])
+
+      const { results } = await liveVerify(profile, miss.bundles)
+
+      assert.equal(results[0].state, 'restart-required')
+      assert.ok(results[0].problems.some((problem) => problem.code === miss.code))
+      assert.equal((await queue(profile))[0].state, 'restart-required')
+    })
+  }
+
+  await t.test('installed version differs', async (t2) => {
+    const { profile, dir } = await makeProfile(t2)
+    await addInstalledPackage(dir, NAME, '9.9.9')
+    await setQueue(profile, [entryFor('entry-1', NAME, VERSION)])
+
+    const { results } = await liveVerify(profile, running)
+
+    assert.equal(results[0].state, 'restart-required')
+    assert.ok(results[0].problems.some((problem) => problem.code === 'version-moved'))
+    assert.equal((await queue(profile))[0].state, 'restart-required')
+  })
+})
+
+test('a live check commits only the entries it can confirm', async (t) => {
+  const { profile, dir } = await makeProfile(t)
+  await addInstalledPackage(dir, NAME, VERSION)
+  await addInstalledPackage(dir, 'dsh-other-demo', '2.0.0')
+  await setQueue(profile, [entryFor('entry-good', NAME, VERSION), entryFor('entry-waiting', 'dsh-other-demo', '2.0.0')])
+
+  const { results } = await liveVerify(profile, [
+    { name: NAME, installed: true, enabled: true },
+    { name: 'dsh-other-demo', installed: true, enabled: false },
+  ])
+
+  assert.deepEqual(
+    results.map((result) => [result.id, result.state]),
+    [
+      ['entry-good', 'verified'],
+      ['entry-waiting', 'restart-required'],
+    ],
+  )
+  const remaining = await queue(profile)
+  assert.equal(remaining.length, 1)
+  assert.equal(remaining[0].id, 'entry-waiting')
+  assert.equal(remaining[0].state, 'restart-required')
+})
+
+test('startup verification still requires the bundle to be among the started ones', async (t) => {
+  const { profile, dir } = await makeProfile(t)
+  await addInstalledPackage(dir, NAME, VERSION)
+  await setQueue(profile, [entryFor('entry-1', NAME, VERSION)])
+
+  const { results } = await verify(profile, {
+    bundles: running,
+    startedBundles: ['some-other-bundle'],
+    since: Date.now() + 1,
+    actor: { source: 'startup' },
+  })
+
+  assert.equal(results[0].state, 'failed')
+  assert.ok(results[0].problems.some((problem) => problem.code === 'not-started'))
+  assert.equal((await queue(profile))[0].state, 'failed')
+})

@@ -210,7 +210,36 @@ export function apply(ctx, rawConfig) {
             if (request.method !== 'GET') return sendJson(response, 405, { ok: false, error: 'method not allowed' })
             if (!isLoopback(request)) return sendJson(response, 403, { ok: false, error: 'loopback only' })
             try {
-              sendJson(response, 200, { ok: true, ...cardStatus(await status(profile), ctx) })
+              let snapshot = await status(profile)
+              /* A host recomposition can activate a `restart-required` bundle
+               * without a DSH restart, so its entry would never pass startup
+               * verification (`startedBundles` is fixed at start). Verify
+               * against the live composition when the panel reads the queue.
+               * The read must never fail: an unavailable plugin manager, or a
+               * verification error, falls back to the snapshot above. */
+              try {
+                const manager = ctx.get?.('pluginManager')
+                if (typeof manager?.listBundles === 'function') {
+                  const bundles = await manager.listBundles()
+                  if (Array.isArray(bundles)) {
+                    const { results } = await verify(profile, {
+                      bundles,
+                      startedBundles: [],
+                      requireStarted: false,
+                      /* A `since` just after now admits every existing entry
+                       * under the `appliedAt < since` rule, including ones
+                       * installed after this process started. */
+                      since: Date.now() + 1,
+                      actor: { source: 'live' },
+                    })
+                    snapshot = await status(profile)
+                    if (results.some((result) => result.state === 'verified')) broadcast()
+                  }
+                }
+              } catch (error) {
+                ctx.logger?.warn?.(`dsh-safe-plugin-manager: live verification failed: ${String(error?.message ?? error)}`)
+              }
+              sendJson(response, 200, { ok: true, ...cardStatus(snapshot, ctx) })
             } catch (error) {
               sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
             }
