@@ -1,16 +1,17 @@
 /**
  * dsh-safe-plugin-manager — host half.
  *
- * Tools: `safe_install` queues an install without touching the profile;
- * `safe_stage` / `safe_stage_all` write the profile; `safe_drop` discards a
- * queued, failed or stale entry. The panel exposes the same stage/drop controls.
+ * Tools: `safe_install` stages an install immediately (profile write plus a
+ * `restart-required` entry); `safe_drop` discards a queued, failed or stale
+ * entry. The panel can still stage or drop queued entries left by older
+ * versions.
  *
  * @module dsh-safe-plugin-manager
  */
 
 import {
-  apply as activate,
   drop,
+  install,
   profileFromDir,
   stage,
   status,
@@ -71,7 +72,7 @@ async function requireApproval(ctx, exec, toolName, reason, config) {
 
 function renderInstall(value) {
   const what = value.package?.name ? `${value.package.name}@${value.package.version}` : value.target
-  return `Queued ${what} — not installed. Staging is a user action in Pending installs; after it, a restart is required soon.`
+  return `Staged ${what} — profile written. Restart DSH as soon as possible; the next recomposition may break DSH.`
 }
 
 function renderDrop(value) {
@@ -337,7 +338,7 @@ export function apply(ctx, rawConfig) {
               return sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
             }
             try {
-              const result = await activate(
+              const result = await stage(
                 profile,
                 { id: typeof body?.id === 'string' && body.id !== '' ? body.id : undefined },
                 { runScripts: config.runScripts, timeoutMs: config.installTimeoutMs },
@@ -359,7 +360,7 @@ export function apply(ctx, rawConfig) {
               return sendJson(response, 403, { ok: false, error: 'loopback same-origin only' })
             }
             try {
-              const result = await activate(profile, {}, {
+              const result = await stage(profile, {}, {
                 runScripts: config.runScripts,
                 timeoutMs: config.installTimeoutMs,
               })
@@ -434,9 +435,9 @@ export function apply(ctx, rawConfig) {
       const installDefinition = {
         name: TOOL_INSTALL,
         description:
-          'Queue a bundle install without writing the profile. Use it instead of plugin_manager for host code '
+          'Stage a bundle install immediately. Use it instead of plugin_manager for host code '
           + '(sandbox, filesystem, web, LLM, tools, session). The user stages it from Pending installs; after '
-          + 'staging, DSH must restart soon. Requires approval.',
+          + 'staged, DSH must restart soon. Requires approval.',
         parameters: {
           type: 'object',
           properties: {
@@ -476,11 +477,14 @@ export function apply(ctx, rawConfig) {
               config,
             )
             exec.signal?.throwIfAborted?.()
-            const result = await stage(
+            const result = await install(
               profile,
               { target: args?.target, reason: typeof args?.reason === 'string' ? args.reason : '' },
               {
                 allowedRoots: config.allowedRoots,
+                runScripts: config.runScripts,
+                timeoutMs: config.installTimeoutMs,
+                signal: exec.signal,
                 actor: { tool: TOOL_INSTALL, session: exec.agent?.session?.id, agent: exec.agent?.id },
               },
             )

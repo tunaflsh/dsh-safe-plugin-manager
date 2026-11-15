@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { apply, profileFromDir, readStore, stage } from '../lib/installer.js'
+import { install, profileFromDir, queue, readStore, stage } from '../lib/installer.js'
 
 /** A stand-in for pnpm: it copies a local directory into node_modules and saves the dependency. */
 function fakePackageManager(dir) {
@@ -66,8 +66,8 @@ test('apply writes the dependency and the bundle row, and stages the entry', asy
   t.after(() => rm(pmDir, { recursive: true, force: true }))
   const { profile, dir } = await makeProfile(t, pmDir)
   const bundle = await makeBundle(t)
-  await stage(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
-  const result = await apply(profile, {})
+  await queue(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  const result = await stage(profile, {})
   assert.equal(result.staged.length, 1)
   assert.equal(result.staged[0].mode, 'new')
   const manifest = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
@@ -82,10 +82,10 @@ test('staging the same target again takes the re-pack path', async (t) => {
   t.after(() => rm(pmDir, { recursive: true, force: true }))
   const { profile } = await makeProfile(t, pmDir)
   const bundle = await makeBundle(t)
-  await stage(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
-  await apply(profile, {})
-  await stage(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
-  const result = await apply(profile, {})
+  await queue(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  await stage(profile, {})
+  await queue(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  const result = await stage(profile, {})
   assert.equal(result.staged.length, 1)
 })
 
@@ -97,11 +97,25 @@ test('a failed apply restores the profile and leaves the entry queued', async (t
   const { profile, dir } = await makeProfile(t, pmDir)
   profile.packageManager = { command: process.execPath, args: [failing] }
   const bundle = await makeBundle(t)
-  await stage(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  await queue(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
   const before = await readFile(path.join(dir, 'package.json'), 'utf8')
-  await assert.rejects(() => apply(profile, {}))
+  await assert.rejects(() => stage(profile, {}))
   assert.equal(await readFile(path.join(dir, 'package.json'), 'utf8'), before)
   const store = await readStore(profile)
   assert.equal(store.entries.length, 1)
   assert.equal(store.entries[0].state, 'pending')
+})
+
+test('install queues and stages in one step', async (t) => {
+  const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-pm-'))
+  t.after(() => rm(pmDir, { recursive: true, force: true }))
+  const { profile, dir } = await makeProfile(t, pmDir)
+  const bundle = await makeBundle(t)
+  const result = await install(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  assert.equal(result.state, 'restart-required')
+  const manifest = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
+  assert.equal(manifest.dependencies['dsh-apply-demo'], `file:${bundle}`)
+  assert.ok(manifest.dsh.profile.bundles.includes('dsh-apply-demo'))
+  const store = await readStore(profile)
+  assert.equal(store.entries.find((entry) => entry.id === result.id).state, 'restart-required')
 })

@@ -10,11 +10,13 @@ An additional install path for plugins whose activation needs a restart — a
 local build, a repacked artifact, or a version swap. It is not a replacement for
 `plugin_manager`: registry browsing, version listing, build-script approval,
 enable/disable and removal stay there. This plugin adds two Agent tools
-(`safe_install`, `safe_drop`) and one sidebar row. Staging is a user action in the panel; there is no CLI.
+(`safe_install`, `safe_drop`) and one sidebar row. `safe_install` stages
+immediately; the panel can still stage or drop queued entries left by older
+versions.
 
 ## Writes: queue now, stage on request
 
-`safe_install` only queues: it validates the target and writes queue state under
+`safe_install` stages in one step: it validates the target, runs the package manager, writes the dependency and the bundle row, and records a `restart-required` entry under
 `.safe-install`. The profile stays byte-identical while the host runs.
 
 The user decides when to write: **Stage** on one row, or **Stage all**. Staging

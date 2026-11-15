@@ -8,20 +8,18 @@ new code or a new bundle must not be relied on until DSH restarts.
 
 ## How it works
 
-1. `safe_install` validates the target and **queues it**. Nothing in the
-   profile is written: no dependency, no bundle row, no package files.
-2. The user stages it from the panel — one row with **Stage**, or **Stage all**
-   for every queued entry. Staging is a panel action only; the Agent cannot
-   write the profile.
-3. Staging writes the profile: the package manager runs, the dependency is
-   saved, and a new bundle is appended to the selection. The entry becomes
-   `restart-required`.
-4. Restart DSH as soon as possible. A staged install is armed: the next host
+1. `safe_install` validates the target and **stages it immediately**: the
+   package manager runs, the dependency is saved, and a new bundle is appended
+   to the selection. The entry becomes `restart-required`.
+2. Restart DSH as soon as possible. A staged install is armed: the next host
    recomposition can activate it, and for a provider (sandbox, filesystem, web,
    LLM, tools, session) that can break DSH. There is no revert after staging.
-5. The next start verifies the entry: success commits it (removed from the
+3. The next start verifies the entry: success commits it (removed from the
    queue); failure stays visible for a manual fix. If the installed version
    moved, the entry is `stale` and can be dropped.
+4. Queued entries written by an older version can still be staged from the
+   panel with **Stage** / **Stage all**, or dropped. Nothing new is queued by
+   the tool.
 
 ## Target forms
 
@@ -57,8 +55,8 @@ live in.
 
 A **Pending installs** row carries a dot while work is queued or staged.
 
-- `pending` — **Queued**; nothing written. Buttons **Stage** and **Drop**; the
-  header offers **Stage all** and **Drop all**.
+- `pending` — **Queued**, normally left by an older version; nothing written.
+  Buttons **Stage** and **Drop**; the header offers **Stage all** and **Drop all**.
 - `restart-required` — **Staged**; restart DSH as soon as possible (the panel
   description carries the warning). No buttons.
 - `live` — **Live**: a recomposition activated it and HMR confirmed the
@@ -75,7 +73,8 @@ recomposition or that the installed code behaves correctly.
 Stage/Drop are accepted only from this application's own origin (loopback +
 `Origin` host equals `Host`). Queued entries persist across restarts until they
 are staged or dropped; `safe_drop` is the Agent's only queue action besides
-`safe_install` (with `all: true` it drops every queued, failed or stale entry).
+`safe_install` stages immediately; `safe_drop` (with `all: true`) drops every
+queued, failed or stale entry.
 
 ## Install this plugin
 
