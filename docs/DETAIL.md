@@ -22,27 +22,23 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 
 ## What happens on a call
 
-1. `safe_install` asks for approval, then **queues** the target. Local
-   directories and tarballs are inspected now (bundle declaration, exports
-   entry, no `workspace:` specs, patch files present); the profile is not
-   touched.
-2. The entry waits in **Pending installs** — across restarts — until applied.
-3. **Apply** installs the package, saves the dependency, appends a bundle row for
-   a package that was not selected, and marks the entry applied. Profile files
-   are captured first and restored if the batch fails.
-4. Applied entries cannot be dropped; a restart activates them, and startup
-   verification records `verified` or `failed`.
-5. **Drop** deletes a pending entry; nothing was installed, so nothing is
-   restored.
+1. `safe_install` asks for approval, then installs immediately: the package
+   manager runs, the dependency is saved, and a new bundle is appended to the
+   profile selection. Local artifacts are validated first.
+2. For an update, the previous spec and version are recorded.
+3. The entry waits as `restart-required` until the next start verifies it.
+4. **Revert** removes a new bundle again (selection, dependency, package) or
+   reinstalls the version an update replaced. Reverting an update is a live
+   install and needs its own restart.
 
 ## The sidebar entry
 
-- A **Pending installs** row in the left sidebar shows a dot while the queue has
-  work (red when verification failed).
-- **pending** rows offer **Apply** and **Drop**; **applied** rows say "restart
-  DSH to finish"; **failed** rows show the verification problems.
-- Apply and Drop are accepted only from this application's own origin, and the
-  Agent has the same actions as `safe_apply` and `safe_drop`.
+- A **Pending installs** row in the left sidebar shows a dot while an entry is
+  `restart-required` or `failed` (red).
+- `restart-required` → "restart DSH to finish"; `verified` → active; `failed` →
+  the verification problems.
+- Every entry has **Revert**, accepted only from this application's own origin;
+  the Agent has the same action as `safe_revert`.
 
 ## Limits
 
@@ -53,6 +49,6 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
   not work until their scripts run.
 - Verification runs after this plugin loads; a host that cannot start keeps the
   applied entry and the dot for diagnosis.
-- Several installs can queue; apply takes all pending entries or one id.
-- Applied entries cannot be dropped; pending entries persist through restarts.
+- Revert of an update reinstalls the previous version; revert of a new bundle
+  removes it.
 - The plugin does not restart DSH, edit session data, or manage registry versions.

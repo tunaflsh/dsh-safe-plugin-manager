@@ -2,8 +2,8 @@
  * dsh-safe-plugin-manager — client half.
  *
  * A "Pending installs" row in the left sidebar. Its icon carries a dot while
- * the queue has work (red when verification failed), and its panel lets the
- * user apply or drop staged installs.
+ * an install waits for a restart (red once verification fails), and its panel
+ * offers Revert for each entry.
  */
 
 window.__ModuleLoader__.load({
@@ -44,26 +44,9 @@ window.__ModuleLoader__.load({
       return [entries, load]
     }
 
-    async function post(path, body) {
-      const response = await fetch(path, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body ?? {}),
-      })
-      if (!response.ok) {
-        let detail = response.statusText
-        try {
-          detail = (await response.json())?.error ?? detail
-        } catch {
-          /* keep the status text */
-        }
-        throw new Error(detail)
-      }
-    }
-
     const dotState = (entries) => {
       if (entries.some((entry) => entry.state === 'failed')) return 'error'
-      if (entries.some((entry) => entry.state === 'pending' || entry.state === 'applied')) return 'warn'
+      if (entries.some((entry) => entry.state === 'restart-required')) return 'warn'
       return null
     }
 
@@ -85,8 +68,7 @@ window.__ModuleLoader__.load({
         fontSize: '13px',
         lineHeight: '20px',
       },
-      headRow: { display: 'flex', alignItems: 'baseline', gap: '12px', margin: '0 0 4px' },
-      head: { fontSize: '16px', fontWeight: '600', margin: 0 },
+      head: { fontSize: '16px', fontWeight: '600', margin: '0 0 4px' },
       subhead: { color: 'var(--dsw-alias-label-secondary)', margin: '0 0 18px' },
       list: { listStyle: 'none', padding: 0, margin: 0, borderTop: '1px solid var(--dsw-alias-border-l1)' },
       row: {
@@ -113,20 +95,11 @@ window.__ModuleLoader__.load({
         lineHeight: '18px',
         cursor: 'pointer',
       },
-      actions: { display: 'flex', gap: '8px', flex: '0 0 auto' },
       button: {
+        flex: '0 0 auto',
         border: '1px solid var(--dsw-alias-border-l2)',
         background: 'transparent',
         color: 'var(--dsw-alias-label-primary)',
-        borderRadius: '8px',
-        padding: '4px 10px',
-        fontSize: '12px',
-        cursor: 'pointer',
-      },
-      primary: {
-        border: '1px solid var(--dsw-alias-brand-primary)',
-        background: 'var(--dsw-alias-brand-primary)',
-        color: 'var(--dsw-alias-label-primary-inverted)',
         borderRadius: '8px',
         padding: '4px 10px',
         fontSize: '12px',
@@ -168,25 +141,27 @@ window.__ModuleLoader__.load({
             strokeLinejoin: 'round',
           }),
         ),
-        color ? h('span', { style: styles.dot(color), 'aria-label': text('Queue has work', '队列有待办') }) : null,
+        color ? h('span', { style: styles.dot(color), 'aria-label': text('Restart pending', '待重启') }) : null,
       )
     }
 
-    function QueueRow({ entry, onChanged }) {
+    function QueueRow({ entry, onReverted }) {
       const [busy, setBusy] = React.useState(false)
-
-      const act = async (path) => {
+      const revertNow = async () => {
         setBusy(true)
         try {
-          await post(path, { id: entry.id })
-          onChanged?.()
+          await fetch('safe-install/revert', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: entry.id }),
+          })
+          onReverted?.()
         } catch {
           /* the poll shows the truth */
         } finally {
           setBusy(false)
         }
       }
-
       const problems = entry.verification?.problems ?? []
       const label = entry.name
         ? `${entry.name}${entry.version ? `@${entry.version}` : ''}`
@@ -204,11 +179,11 @@ window.__ModuleLoader__.load({
             h('span', { style: styles.name, children: label }),
             entry.mode ? h('span', { style: styles.mode, children: entry.mode }) : null,
           ),
-          entry.state === 'pending'
-            ? h('div', { style: styles.meta, children: text('Not applied yet', '尚未应用') })
-            : entry.state === 'applied'
-              ? h('div', { style: styles.meta, children: text('Applied — restart DSH to finish', '已应用 — 重启 DSH 完成') })
-              : h('div', { style: styles.meta, children: text('Verification failed', '校验失败') }),
+          entry.state === 'failed'
+            ? h('div', { style: styles.meta, children: text('Verification failed', '校验失败') })
+            : entry.state === 'verified'
+              ? h('div', { style: styles.meta, children: text('Active — verified', '已生效') })
+              : h('div', { style: styles.meta, children: text('Applied — restart DSH to finish', '已应用 — 重启 DSH 完成') }),
           entry.reason ? h('div', { style: styles.meta, children: entry.reason }) : null,
           entry.actor?.session
             ? h(
@@ -221,28 +196,16 @@ window.__ModuleLoader__.load({
             ? h('div', { style: styles.problems, children: problems.map((problem) => problem.message).join('; ') })
             : null,
         ),
-        entry.state === 'pending'
-          ? h(
-              'div',
-              { style: styles.actions },
-              h(
-                'button',
-                { type: 'button', style: styles.primary, disabled: busy, onClick: () => act('safe-install/apply') },
-                text('Apply', '应用'),
-              ),
-              h(
-                'button',
-                { type: 'button', style: styles.button, disabled: busy, onClick: () => act('safe-install/drop') },
-                text('Drop', '放弃'),
-              ),
-            )
-          : null,
+        h(
+          'button',
+          { type: 'button', style: styles.button, disabled: busy, onClick: revertNow },
+          text('Revert', '还原'),
+        ),
       )
     }
 
     function Panel() {
       const [entries, reload] = useEntries()
-      const pending = entries.filter((entry) => entry.state === 'pending')
 
       if (entries.length === 0) {
         return h('div', { style: styles.empty }, text('No pending installs.', '没有待安装项。'))
@@ -251,37 +214,19 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         { style: styles.panel },
-        h(
-          'div',
-          { style: styles.headRow },
-          h('h2', { style: styles.head }, text('Pending installs', '待安装')),
-          pending.length > 1
-            ? h(
-                'button',
-                {
-                  type: 'button',
-                  style: styles.primary,
-                  onClick: async () => {
-                    await post('safe-install/apply', {})
-                    reload()
-                  },
-                },
-                text(`Apply all ${pending.length}`, '应用全部'),
-              )
-            : null,
-        ),
+        h('h2', { style: styles.head }, text('Pending installs', '待安装')),
         h(
           'p',
           { style: styles.subhead },
           text(
-            'Nothing below touches the profile until you apply it. Dropping is only possible while an install is pending.',
-            '在你点击应用之前，下面的项目不会改动 profile。只有待安装的项目可以放弃。',
+            'These installs activate on the next DSH start. Revert removes a new bundle, or reinstalls the version an update replaced.',
+            '这些安装会在下次启动 DSH 时生效。还原会移除新插件，或重新安装更新前的版本。',
           ),
         ),
         h(
           'ul',
           { style: styles.list },
-          entries.map((entry) => h(QueueRow, { key: entry.id, entry, onChanged: reload })),
+          entries.map((entry) => h(QueueRow, { key: entry.id, entry, onReverted: reload })),
         ),
       )
     }
