@@ -246,9 +246,8 @@ export function apply(ctx, rawConfig) {
             if (request.method !== 'GET') return sendJson(response, 405, { ok: false, error: 'method not allowed' })
             if (!isLoopback(request)) return sendJson(response, 403, { ok: false, error: 'loopback only' })
             try {
-              let snapshot = await status(profile)
               await refreshLive()
-              snapshot = await status(profile)
+              const snapshot = await status(profile)
               sendJson(response, 200, { ok: true, ...cardStatus(snapshot, ctx) })
             } catch (error) {
               sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
