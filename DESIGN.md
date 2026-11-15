@@ -40,6 +40,7 @@ recomposition at all. This is the price of "plugin only, no CLI".
 ```
 safe_install
   ├─ approval
+  ├─ a queued entry for the same package is overwritten in place (one entry)
   ├─ parse target, allowlist, validate local artifacts
   ├─ pnpm add, save the dependency, append a new bundle row
   ├─ record the previous spec/version and copy a local artifact when this is an update
