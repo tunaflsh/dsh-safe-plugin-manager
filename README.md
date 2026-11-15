@@ -82,6 +82,8 @@ Restart DSH and refresh the page for the sidebar row.
   reinstall it as a `file:` artifact first.
 - A revert refuses when something else changed that dependency since the
   install, and a failed revert restores the profile files it captured.
+- Artifact copies live only while an entry is revertible: removed on revert, and
+  swept at startup for entries that left the queue.
 - Install scripts are skipped unless `runScripts: true`.
 - No registry version listing, no enable/disable — use `plugin_manager`.
 - It does not restart DSH or write session data.
