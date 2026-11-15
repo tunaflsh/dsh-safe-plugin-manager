@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
 
     /* One queue state shared by the sidebar dot and the panel, so opening the
      * panel refreshes both. */
-    const store = { entries: [], listeners: new Set(), loaded: false }
+    const store = { entries: [], listeners: new Set(), loaded: false, startupTimer: null }
 
     async function refreshQueue() {
       try {
@@ -41,13 +41,38 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * Startup verification runs a couple of seconds after the host mounts, so a
+     * single page-load fetch can miss it. Refetch once shortly after a start,
+     * and whenever the page becomes visible again.
+     */
+    function scheduleStartupRefresh() {
+      if (store.startupTimer !== null) return
+      store.startupTimer = setTimeout(() => {
+        store.startupTimer = null
+        void refreshQueue()
+      }, 4_000)
+    }
+
     function useEntries(refreshOnMount = false) {
       const [entries, setEntries] = React.useState(store.entries)
       React.useEffect(() => {
         const listener = (next) => setEntries(next)
         store.listeners.add(listener)
-        if (refreshOnMount || !store.loaded) void refreshQueue()
-        return () => store.listeners.delete(listener)
+        if (!store.loaded) {
+          void refreshQueue()
+          scheduleStartupRefresh()
+        } else if (refreshOnMount) {
+          void refreshQueue()
+        }
+        const onVisible = () => {
+          if (document.visibilityState === 'visible') void refreshQueue()
+        }
+        document.addEventListener('visibilitychange', onVisible)
+        return () => {
+          store.listeners.delete(listener)
+          document.removeEventListener('visibilitychange', onVisible)
+        }
       }, [refreshOnMount])
       return [entries, refreshQueue]
     }
