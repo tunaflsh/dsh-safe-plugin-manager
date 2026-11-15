@@ -61,10 +61,12 @@ version, mode and reason, with a **Revert** button:
 
 - `restart-required` — installed, waiting for the next start;
 - `failed` — the verification problems, in red;
-- `stale` — the installed version moved away from the queued one.
+- `stale` — the installed version moved away from the queued one; its button is
+  **Drop** (removes the queue record, not the package).
 
 A verified entry is committed and removed from the queue. Undoing it after that
-is a normal `plugin_manager` uninstall or downgrade, not a revert.
+is a normal `plugin_manager` uninstall or downgrade, not a revert. The same drop
+is available to the Agent as `safe_drop`.
 
 Revert is accepted only from this application's own origin (loopback + `Origin`
 host equals `Host`); the same action is the `safe_revert` tool.

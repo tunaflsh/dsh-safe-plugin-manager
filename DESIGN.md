@@ -60,7 +60,7 @@ safe_revert / panel Revert
 ```
 install ──→ restart-required ──(next start)──→ verified (committed, removed)
                      │
-                     ├──(version moved)──→ stale
+                     ├──(version moved)──→ stale ──(drop)──→ removed
                      ├──(checks fail)──→ failed
                      └──(revert)──→ reverted
 ```
@@ -109,7 +109,8 @@ removed outside the installer is recorded as dropped.
   icon carries a dot while an entry is `restart-required` or `failed`.
 - The panel (`main`, key = the row id) lists entries still awaiting a restart
   (`restart-required`) or failing verification (`failed`); verified entries are
-  removed from the queue. Every listed entry has **Revert**.
+  removed from the queue. Pending/failed entries have **Revert**; a stale entry
+  has **Drop**, which only removes the queue record.
 - The status feed is read-only; revert is a same-origin POST (loopback +
   `Origin` host equals `Host`), and the same action is `safe_revert`. The
   session link shows the live title from `ctx.sessions`/`ctx.sessionTitle`, or the

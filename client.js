@@ -79,7 +79,7 @@ window.__ModuleLoader__.load({
 
     const dotState = (entries) => {
       if (entries.some((entry) => entry.state === 'failed')) return 'error'
-      if (entries.some((entry) => entry.state === 'restart-required')) return 'warn'
+      if (entries.some((entry) => entry.state === 'restart-required' || entry.state === 'stale')) return 'warn'
       return null
     }
 
@@ -184,18 +184,19 @@ window.__ModuleLoader__.load({
     function QueueRow({ entry, onReverted }) {
       const [busy, setBusy] = React.useState(false)
       const [error, setError] = React.useState(null)
+      const stale = entry.state === 'stale'
       const revertNow = async () => {
         setBusy(true)
         setError(null)
         try {
-          const response = await fetch('safe-install/revert', {
+          const response = await fetch(stale ? 'safe-install/drop' : 'safe-install/revert', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ id: entry.id }),
           })
           if (!response.ok) {
             const body = await response.json().catch(() => null)
-            setError(body?.error ?? `revert failed (${response.status})`)
+            setError(body?.error ?? `${stale ? 'drop' : 'revert'} failed (${response.status})`)
             return
           }
           onReverted?.()
@@ -245,7 +246,7 @@ window.__ModuleLoader__.load({
         h(
           'button',
           { type: 'button', style: styles.button, disabled: busy, onClick: revertNow },
-          text('Revert', '还原'),
+          stale ? text('Drop', '清理') : text('Revert', '还原'),
         ),
       )
     }
