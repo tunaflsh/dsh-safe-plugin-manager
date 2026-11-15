@@ -1,3 +1,0 @@
-- insert:
-    - id: deadlock-probe
-      name: 'dsh-deadlock-probe'
