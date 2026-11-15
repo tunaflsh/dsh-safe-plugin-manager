@@ -53,7 +53,8 @@ live in.
 
 ## The sidebar entry
 
-A **Pending installs** row carries a dot while work is queued or staged.
+A **Pending installs** row carries a dot while anything is queued, staged,
+failed or stale.
 
 - `pending` — **Queued**, normally left by an older version; nothing written.
   Buttons **Stage** and **Drop**; the header offers **Stage all** and **Drop all**.
@@ -71,10 +72,9 @@ kept answering; it is not a guarantee that an in-flight call survived the
 recomposition or that the installed code behaves correctly.
 
 Stage/Drop are accepted only from this application's own origin (loopback +
-`Origin` host equals `Host`). Queued entries persist across restarts until they
-are staged or dropped; `safe_drop` is the Agent's only queue action besides
-`safe_install` stages immediately; `safe_drop` (with `all: true`) drops every
-queued, failed or stale entry.
+`Origin` host equals `Host`). Queued entries (normally left by older versions)
+persist until staged or dropped. `safe_install` stages immediately; `safe_drop`
+(with `all: true`) drops every queued, failed or stale entry.
 
 ## Install this plugin
 
@@ -96,8 +96,8 @@ Restart DSH and refresh the page for the sidebar row.
 - A repacked artifact with an unchanged version and path is re-installed
   (`--force`), so a same-version rebuild is picked up; ordinary updates skip the
   force.
-- A queued install is validated when queued, but its local artifact must still
-  exist when staged.
+- A queued install (legacy) is validated when queued, but its local artifact
+  must still exist when staged.
 - Install scripts are skipped unless `runScripts: true`.
 - No registry version listing, no enable/disable — use `plugin_manager`.
 - It does not restart DSH or write session data.
@@ -106,10 +106,10 @@ Restart DSH and refresh the page for the sidebar row.
 
 ```sh
 npm run check   # syntax
-npm test        # target parsing, manifest checks, queue/stage/drop, apply
+npm test        # target parsing, manifest checks, queue/stage/drop, install
 ```
 
 Layout: `index.js` (host plugin, tools, routes, startup verification), `client.js`
 (sidebar row and panel), `lib/spec.js` (pure planning), `lib/installer.js`
-(queue/stage/drop/verify/status), `lib/paths.js` (atomic writes, lock, journal).
+(queue/stage/install/drop/verify/status), `lib/paths.js` (atomic writes, lock, journal).
 See [DESIGN.md](DESIGN.md) for the policy and the drill results.

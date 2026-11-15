@@ -61,7 +61,7 @@ async function makeProfile(t, pmDir) {
   return { profile, dir }
 }
 
-test('apply writes the dependency and the bundle row, and stages the entry', async (t) => {
+test('stage writes the dependency and the bundle row, and marks the entry restart-required', async (t) => {
   const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-pm-'))
   t.after(() => rm(pmDir, { recursive: true, force: true }))
   const { profile, dir } = await makeProfile(t, pmDir)
@@ -89,7 +89,7 @@ test('staging the same target again takes the re-pack path', async (t) => {
   assert.equal(result.staged.length, 1)
 })
 
-test('a failed apply restores the profile and leaves the entry queued', async (t) => {
+test('a failed stage restores the profile and leaves the entry queued', async (t) => {
   const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-fail-'))
   t.after(() => rm(pmDir, { recursive: true, force: true }))
   const failing = path.join(pmDir, 'fail-pm.mjs')

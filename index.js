@@ -255,7 +255,7 @@ export function apply(ctx, rawConfig) {
                * not prove the running module was replaced. Only commit an entry
                * when HMR reports that the loaded module under the profile still
                * matches the file on disk (nothing stale). Without that evidence
-               * the entry stays pending for the next start. */
+               * the entry stays restart-required for the next start. */
               try {
                 const manager = ctx.get?.('pluginManager')
                 const hmr = ctx.get?.('hmr')
@@ -435,9 +435,9 @@ export function apply(ctx, rawConfig) {
       const installDefinition = {
         name: TOOL_INSTALL,
         description:
-          'Stage a bundle install immediately. Use it instead of plugin_manager for host code '
-          + '(sandbox, filesystem, web, LLM, tools, session). The user stages it from Pending installs; after '
-          + 'staged, DSH must restart soon. Requires approval.',
+          'Stage a bundle install immediately (queue + profile write). Use it instead of plugin_manager for host '
+          + 'code (sandbox, filesystem, web, LLM, tools, session). No user staging step; restart DSH soon '
+          + 'afterwards. Requires approval.',
         parameters: {
           type: 'object',
           properties: {
@@ -445,7 +445,7 @@ export function apply(ctx, rawConfig) {
               type: 'string',
               description: 'Same forms as plugin_manager install_bundle; link:/portal:/workspace: are refused.',
             },
-            reason: { type: 'string', description: 'Why this install is queued.' },
+            reason: { type: 'string', description: 'Why this install is being staged.' },
           },
           required: ['target'],
           additionalProperties: false,
@@ -499,12 +499,12 @@ export function apply(ctx, rawConfig) {
       const dropDefinition = {
         name: TOOL_DROP,
         description:
-          'Discard queued, failed or stale entries. Changes no profile files. The newest queued entry when id is '
+          'Discard queued, failed or stale entries. Changes no profile files. The newest droppable entry when id is '
           + 'omitted; all=true drops every droppable entry. Requires approval.',
         parameters: {
           type: 'object',
           properties: {
-            id: { type: 'string', description: 'Install id; the newest queued entry when omitted.' },
+            id: { type: 'string', description: 'Install id; the newest droppable entry when omitted.' },
             all: { type: 'boolean', description: 'Drop every queued, failed or stale entry.' },
           },
           required: [],
@@ -527,7 +527,7 @@ export function apply(ctx, rawConfig) {
         isConcurrencySafe: () => false,
         async execute(args, exec) {
           try {
-            await requireApproval(ctx, exec, TOOL_DROP, `${TOOL_DROP} ${args?.id ?? 'newest queued'}`, config)
+            await requireApproval(ctx, exec, TOOL_DROP, `${TOOL_DROP} ${args?.id ?? 'newest droppable'}`, config)
             exec.signal?.throwIfAborted?.()
             const result = await drop(profile, {
               id: typeof args?.id === 'string' && args.id !== '' ? args.id : undefined,

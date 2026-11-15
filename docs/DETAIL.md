@@ -1,13 +1,13 @@
 # Safe plugin manager
 
-Queues a DSH plugin install that needs a restart, and writes it only when the
-user asks.
+Stages a DSH plugin install that needs a restart, writing the profile
+immediately.
 
 `plugin_manager` is the right tool for ordinary installs. This plugin exists for
 the case where live activation is the problem: a local build, a repacked
 artifact, or a version swap where the running process must keep its current
-code. `safe_install` stages immediately and touches the profile; the panel's **Stage**
-(or **Stage all**) writes it; DSH must then restart soon.
+code. `safe_install` stages immediately and writes the profile; DSH must restart soon.
+The panel can still stage queued rows left by older versions.
 
 ## Target forms
 
@@ -30,14 +30,14 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
    **Stage all** or dropped. Nothing new is queued by the tool.
 3. Restart DSH as soon as possible. A staged install is armed: the next
    recomposition can load it, and a provider swap can break DSH.
-5. The next start verifies and commits it, or records a failure. A moved
+4. The next start verifies and commits it, or records a failure. A moved
    installed version becomes `stale`; **Drop** removes the record.
 
 ## The sidebar entry
 
 - A **Pending installs** row carries a dot while anything is pending, staged,
   failed or stale.
-- `pending` → **Queued**, with **Stage** and **Drop**; the header offers
+- `pending` → **Queued** (legacy rows), with **Stage** and **Drop**; the header offers
   **Stage all (n)** and **Drop all (n)**.
 - `restart-required` → **Staged**; no buttons.
 - `live` → **Live** after a recomposition loaded it and
@@ -50,7 +50,7 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
   when HMR proves the running module matches the installed files.
 
 Stage/Drop are accepted only from this application's own origin. The Agent's
-only queue actions are `safe_install` and `safe_drop`.
+only actions are `safe_install` (stages immediately) and `safe_drop`.
 
 ## Limits
 

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Safe plugin manager",
-    "description": "Agent tools for DSH plugin installs that need a restart — local tarball or directory, npm, or GitHub. Installs are queued, then staged by the user; restart DSH as soon as possible afterwards.",
+    "description": "Agent tools for DSH plugin installs that need a restart — local tarball or directory, npm, or GitHub. Installs are staged immediately; restart DSH as soon as possible afterwards.",
     "detail": "docs/DETAIL.md"
   }
 }
