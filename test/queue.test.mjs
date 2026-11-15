@@ -75,5 +75,5 @@ test('a staged entry cannot be dropped', async (t) => {
       ],
     }),
   )
-  await assert.rejects(() => drop(profile, { id: 'entry-staged' }), /only a queued or stale entry/)
+  await assert.rejects(() => drop(profile, { id: 'entry-staged' }), /only a queued, failed or stale entry/)
 })

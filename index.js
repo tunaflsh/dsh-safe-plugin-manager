@@ -3,7 +3,7 @@
  *
  * Tools: `safe_install` queues an install without touching the profile;
  * `safe_stage` / `safe_stage_all` write the profile; `safe_drop` discards a
- * queued or stale entry. The panel exposes the same stage/drop controls.
+ * queued, failed or stale entry. The panel exposes the same stage/drop controls.
  *
  * @module dsh-safe-plugin-manager
  */
@@ -156,9 +156,7 @@ function cardStatus(snapshot, ctx) {
       name: entry.package?.name,
       version: entry.package?.version,
       mode: entry.mode,
-      selectionAdded: entry.selectionAdded === true,
       target: entry.target?.spec,
-      updatedAt: entry.updatedAt,
       reason: entry.reason ?? '',
       actor: entry.actor ?? null,
       sessionTitle: sessionTitleOf(ctx, entry.actor?.session),
@@ -326,9 +324,11 @@ export function apply(ctx, rawConfig) {
               return sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
             }
             try {
-              const result = await activate(profile, {
-                id: typeof body?.id === 'string' && body.id !== '' ? body.id : undefined,
-              })
+              const result = await activate(
+                profile,
+                { id: typeof body?.id === 'string' && body.id !== '' ? body.id : undefined },
+                { runScripts: config.runScripts, timeoutMs: config.installTimeoutMs },
+              )
               broadcast()
               sendJson(response, 200, { ok: true, result })
             } catch (error) {
@@ -346,7 +346,10 @@ export function apply(ctx, rawConfig) {
               return sendJson(response, 403, { ok: false, error: 'loopback same-origin only' })
             }
             try {
-              const result = await activate(profile, {})
+              const result = await activate(profile, {}, {
+                runScripts: config.runScripts,
+                timeoutMs: config.installTimeoutMs,
+              })
               broadcast()
               sendJson(response, 200, { ok: true, result })
             } catch (error) {
@@ -543,7 +546,7 @@ export function apply(ctx, rawConfig) {
       const dropDefinition = {
         name: TOOL_DROP,
         description:
-          'Discard a queued or stale entry. Changes no profile files. The newest queued entry when id is '
+          'Discard a queued, failed or stale entry. Changes no profile files. The newest queued entry when id is '
           + 'omitted. Requires approval.',
         parameters: {
           type: 'object',

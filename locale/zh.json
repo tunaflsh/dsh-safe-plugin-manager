@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "安全插件安装器",
-    "description": "需要重启才生效的插件安装工具：本地 tarball 或包目录、npm、GitHub 三种来源，安装期不触发 live recompose，重启后激活。",
+    "description": "需要重启才生效的 DSH 插件安装工具：本地 tarball 或包目录、npm、GitHub。安装先入队，由用户暂存；暂存后请尽快重启 DSH。",
     "detail": "docs/DETAIL.md"
   }
 }

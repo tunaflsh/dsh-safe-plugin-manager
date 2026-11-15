@@ -82,9 +82,9 @@ Restart DSH and refresh the page for the sidebar row.
 
 - **No revert.** Once staged, the only way back is `plugin_manager` removal or a
   downgrade, or fixing the profile by hand.
-- Drop only discards a queued or stale record; it never changes the profile.
+- Drop only discards a queued, failed or stale record; it never changes the profile.
 - Updating a package installed as `link:` is refused; update the checkout or
-  reinstall it as a `file:` artifact first.
+  install it as a `file:` tarball or directory first.
 - A repacked artifact with an unchanged version and path is re-installed
   (`--force`), so a same-version rebuild is picked up; ordinary updates skip the
   force.
@@ -98,10 +98,10 @@ Restart DSH and refresh the page for the sidebar row.
 
 ```sh
 npm run check   # syntax
-npm test        # unit tests for target parsing and manifest checks
+npm test        # target parsing, manifest checks, queue/stage/drop, apply
 ```
 
-Layout: `index.js` (host plugin, tool, routes, startup verification), `client.js`
+Layout: `index.js` (host plugin, tools, routes, startup verification), `client.js`
 (sidebar row and panel), `lib/spec.js` (pure planning), `lib/installer.js`
-(install/cancel/verify/status), `lib/paths.js` (atomic writes, lock, journal).
+(queue/stage/drop/verify/status), `lib/paths.js` (atomic writes, lock, journal).
 See [DESIGN.md](DESIGN.md) for the policy and the drill results.
