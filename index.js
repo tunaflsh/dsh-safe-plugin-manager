@@ -23,6 +23,7 @@ export const name = 'dsh-safe-plugin-manager'
 const TOOL_INSTALL = 'safe_install'
 const TOOL_REVERT = 'safe_revert'
 const ROUTE_STATUS = '/safe-install/status'
+const ROUTE_EVENTS = '/safe-install/events'
 const ROUTE_REVERT = '/safe-install/revert'
 
 /** @param {Record<string, any> | undefined} raw */
@@ -155,6 +156,18 @@ export function apply(ctx, rawConfig) {
 
   const profile = profileFromDir(pc.dir, { name: pc.name, patchPath: pc.patchPath })
   profile.packageManager = pc.packageManager
+  /* Server-sent change notifications: a tool call and a panel action both bump
+   * this, so every open page refreshes its queue without polling. */
+  const subscribers = new Set()
+  const broadcast = () => {
+    for (const response of subscribers) {
+      try {
+        response.write(`data: {"t":${Date.now()}}\n\n`)
+      } catch {
+        subscribers.delete(response)
+      }
+    }
+  }
   /* Entries installed before this value belong to this start; later ones wait. */
   const processStartedAt = Date.now() - Math.round(process.uptime() * 1000)
 
@@ -171,6 +184,7 @@ export function apply(ctx, rawConfig) {
             actor: { source: 'startup' },
             since: processStartedAt,
           })
+          broadcast()
         } catch (error) {
           managerCtx.logger?.warn?.(`dsh-safe-plugin-manager: verification failed: ${String(error?.message ?? error)}`)
         }
@@ -199,6 +213,32 @@ export function apply(ctx, rawConfig) {
         },
         {
           kind: 'exact',
+          method: 'GET',
+          path: ROUTE_EVENTS,
+          handler: async (request, response) => {
+            if (!isLoopback(request)) return sendJson(response, 403, { ok: false, error: 'loopback only' })
+            response.writeHead(200, {
+              'content-type': 'text/event-stream',
+              'cache-control': 'no-cache',
+              connection: 'keep-alive',
+            })
+            response.write('retry: 3000\n\n')
+            subscribers.add(response)
+            const keepAlive = setInterval(() => {
+              try {
+                response.write(': ping\n\n')
+              } catch {
+                /* the client is gone */
+              }
+            }, 25_000)
+            request.on('close', () => {
+              clearInterval(keepAlive)
+              subscribers.delete(response)
+            })
+          },
+        },
+        {
+          kind: 'exact',
           method: 'POST',
           path: ROUTE_REVERT,
           handler: async (request, response) => {
@@ -217,6 +257,7 @@ export function apply(ctx, rawConfig) {
               const result = await revert(profile, {
                 id: typeof body?.id === 'string' && body.id !== '' ? body.id : undefined,
               })
+              broadcast()
               sendJson(response, 200, { ok: true, result })
             } catch (error) {
               sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
@@ -299,6 +340,7 @@ export function apply(ctx, rawConfig) {
                 actor: { tool: TOOL_INSTALL, session: exec.agent?.session?.id, agent: exec.agent?.id },
               },
             )
+            broadcast()
             return { ok: true, ...result }
           } catch (error) {
             throw new Error(String(error?.message ?? error))
@@ -350,6 +392,7 @@ export function apply(ctx, rawConfig) {
               { id: typeof args?.id === 'string' && args.id !== '' ? args.id : undefined },
               { timeoutMs: config.installTimeoutMs, signal: exec.signal },
             )
+            broadcast()
             return { ok: true, ...result }
           } catch (error) {
             throw new Error(String(error?.message ?? error))
