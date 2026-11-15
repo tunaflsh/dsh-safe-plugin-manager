@@ -81,16 +81,17 @@ the entry waits for the next start.
 ```
 <profile>/.safe-install/
   pending.json       entries: state, target, package, actor, reason
-  journal.jsonl      append-only: queue / stage / drop / verify / refusals
+  journal.jsonl      append-only: queue / stage / drop / verify
   apply-backups/<n>/ transient profile files captured for one apply batch
 <profile>/package.json.lock    same writer lock the Harness manager takes
 ```
 
 ## Safety properties
 
-- **Approval first**: every tool and panel action goes through
-  `ctx.approval.request`; with no approval channel only a `danger-full-access`
-  session proceeds.
+- **Approval for tools**: agent tools go through `ctx.approval.request`; with no
+  approval channel only a `danger-full-access` session proceeds. Panel actions
+  are a direct user gesture (loopback + same-origin POST) and are not asked for
+  approval again.
 - **Queue writes only**: `safe_install` never touches the profile; only the
   explicit stage action does.
 - **One writer**: staging takes the profile lock and captures the profile files
@@ -119,15 +120,15 @@ the entry waits for the next start.
 
 ## Test plan and what was run
 
-- Unit: target parsing, manifest problems,
-  update-vs-new mode (`npm test`).
-- Temp-profile drill with the real package manager: stage leaves the profile
-  untouched; dropping a pending entry removes it; apply writes the dependency
-  and appends the bundle row; dropping an applied entry is refused.
-- Real-instance drill (`DSH_HOME=/tmp/...`, `dsh spi --port 0`): earlier cut
-  staged a fixture, the route returned its state, a restart produced `verified`
-  with no problems, and the queue action removed the fixture. The stage/apply
-  split was verified in the temp-profile drill above.
+- Unit: target parsing, manifest problems, update-vs-new mode, queue/stage/drop
+  (`npm test`).
+- Apply drill with a stand-in package manager: staging writes the dependency and
+  the bundle row, the entry becomes `restart-required`, and a second stage of the
+  same target exercises the re-pack path.
+- Temp-profile drill with the real package manager: queue leaves the profile
+  untouched; drop removes a queued entry; a staged entry cannot be dropped.
+- Startup verification, stale and HMR-gated live verification are covered by
+  temp-profile tests.
 - pnpm runs as a child of the Host, not of the agent sandbox, so it uses the
   normal runtime directory. The drill that was started from a sandboxed shell
   exported a writable `XDG_RUNTIME_DIR` for the test process only; the plugin

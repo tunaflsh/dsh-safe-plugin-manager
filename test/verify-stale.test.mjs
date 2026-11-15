@@ -92,5 +92,5 @@ test('a restart-required entry cannot be dropped', async (t) => {
   const { profile, dir } = await makeProfile(t)
   await addInstalledPackage(dir, '1.0.0')
   await setQueue(profile, '1.0.0')
-  await assert.rejects(() => drop(profile, { id: 'entry-stale' }), /only a queued or stale entry/)
+  await assert.rejects(() => drop(profile, { id: 'entry-stale' }), /only a queued, failed or stale entry/)
 })

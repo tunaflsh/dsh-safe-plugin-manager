@@ -1,6 +1,7 @@
 # Safe local plugin installation — requirements
 
-Status: handoff brief (requirements only)
+Status: handoff brief (superseded in part — rollback and pre-boot activation
+are not implemented; see DESIGN.md for the current stage/drop policy)
 Date: 2026-11-14
 Workspace: `/home/tunaflsh/dsh/dsh-safe-plugin-manager`
 Audience: a dedicated design/implementation agent
