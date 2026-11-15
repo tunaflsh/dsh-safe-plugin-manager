@@ -16,10 +16,11 @@ import {
   fail,
   install,
   profileFromDir,
-  select,
+  selectUnlocked,
   status,
   verify,
 } from './lib/installer.js'
+import { acquireLock } from './lib/paths.js'
 
 export const name = 'dsh-safe-plugin-manager'
 
@@ -355,9 +356,8 @@ export function apply(ctx, rawConfig) {
           try {
             await fail(profile, id, new Error('activation timed out'))
           } catch {
-            /* recording the failure must not keep the gate closed */
+            /* the gate stays closed until the operation settles */
           }
-          finish()
         }, 120_000)
         activationTimer = setTimeout(async () => {
           if (disposed) {
@@ -366,15 +366,22 @@ export function apply(ctx, rawConfig) {
             return
           }
           try {
-            const hmr = ctx.get?.('hmr')
-            if (hmr !== undefined) {
-              await hmr.runExclusive(async () => {
-                await select(profile, { id })
-                await hmr.reconcileProfile()
-              })
-            } else {
-              await select(profile, { id })
+            /* Core takes the profile lock before entering HMR; match that order. */
+            const lock = await acquireLock(profile.manifestPath, { waitMs: 120_000 })
+            try {
+              const hmr = ctx.get?.('hmr')
+              if (hmr !== undefined) {
+                await hmr.runExclusive(async () => {
+                  await selectUnlocked(profile, { id })
+                  await hmr.reconcileProfile()
+                })
+              } else {
+                await selectUnlocked(profile, { id })
+              }
+            } finally {
+              await lock()
             }
+            ctx.emit?.('plugin-manager/changed', { reason: 'install' })
             await refreshLive()
           } catch (error) {
             managerCtx.logger?.warn?.(`dsh-safe-plugin-manager: activation failed: ${String(error?.message ?? error)}`)
@@ -392,8 +399,9 @@ export function apply(ctx, rawConfig) {
       }
 
       const names = ['installBundle', 'removeBundle', 'setBundleEnabled', 'setPluginEnabled']
-      const previous = Object.fromEntries(names.map((name) => [name, manager[name]]))
-      const own = Object.fromEntries(names.map((name) => [name, Object.hasOwn(manager, name)]))
+      const raw = manager[Symbol.for('cordis.original')] ?? manager
+      const descriptors = Object.fromEntries(names.map((name) => [name, Object.getOwnPropertyDescriptor(raw, name)]))
+      const previous = Object.fromEntries(names.map((name) => [name, raw[name]]))
       const wrappers = {}
       let activationTimer = null
       let pendingRelease = null
@@ -410,15 +418,10 @@ export function apply(ctx, rawConfig) {
           runScripts: config.runScripts,
           registry: options.registry,
           saveExact: options.saveExact === true,
+          expected: options.expected,
           select: false,
           timeoutMs: config.installTimeoutMs,
         })
-        if (options.expected?.name !== undefined && result.package?.name !== options.expected.name) {
-          throw new Error(`installed ${result.package?.name ?? 'nothing'}, expected ${options.expected.name}`)
-        }
-        if (options.expected?.version !== undefined && result.package?.version !== options.expected.version) {
-          throw new Error(`installed ${result.package?.version ?? 'nothing'}, expected ${options.expected.version}`)
-        }
         if (enabled) activate(result.id)
         ctx.emit?.('plugin-manager/changed', { reason: 'install' })
         return {
@@ -427,7 +430,6 @@ export function apply(ctx, rawConfig) {
           enabled,
           changed: true,
           application: enabled ? 'restart-required' : 'applied',
-          ...(enabled ? {} : { restartReason: 'not-selected' }),
           bundle: result.package?.name,
           version: result.package?.version,
           warnings: [],
@@ -437,22 +439,22 @@ export function apply(ctx, rawConfig) {
       wrappers.removeBundle = (...args) => serialize(async () => {
         if (disposed) throw new Error('the safe plugin manager is disposed')
         await waitForActivation()
-        return previous.removeBundle.apply(manager, args)
+        return previous.removeBundle.apply(raw, args)
       })
       wrappers.setBundleEnabled = (...args) => serialize(async () => {
         if (disposed) throw new Error('the safe plugin manager is disposed')
         await waitForActivation()
-        return previous.setBundleEnabled.apply(manager, args)
+        return previous.setBundleEnabled.apply(raw, args)
       })
       wrappers.setPluginEnabled = (...args) => serialize(async () => {
         if (disposed) throw new Error('the safe plugin manager is disposed')
         await waitForActivation()
-        return previous.setPluginEnabled.apply(manager, args)
+        return previous.setPluginEnabled.apply(raw, args)
       })
-      manager.installBundle = wrappers.installBundle
-      manager.removeBundle = wrappers.removeBundle
-      manager.setBundleEnabled = wrappers.setBundleEnabled
-      manager.setPluginEnabled = wrappers.setPluginEnabled
+      raw.installBundle = wrappers.installBundle
+      raw.removeBundle = wrappers.removeBundle
+      raw.setBundleEnabled = wrappers.setBundleEnabled
+      raw.setPluginEnabled = wrappers.setPluginEnabled
 
       return () => {
         disposed = true
@@ -463,9 +465,10 @@ export function apply(ctx, rawConfig) {
           pendingRelease = null
         }
         for (const name of names) {
-          if (manager[name] !== wrappers[name]) continue
-          if (own[name]) manager[name] = previous[name]
-          else delete manager[name]
+          const current = Object.getOwnPropertyDescriptor(raw, name)
+          if (current?.value !== wrappers[name]) continue
+          if (descriptors[name] !== undefined) Object.defineProperty(raw, name, descriptors[name])
+          else delete raw[name]
         }
       }
     }, 'dsh-safe-plugin-manager: safe install path')
