@@ -43,7 +43,7 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 - `pending` → **Queued**, with **Stage** and **Drop**; the header offers
   **Stage all (n)** and **Drop all (n)**.
 - `restart-required` → **Staged**; no buttons.
-- `live` → **Live — no breakage detected** after a recomposition loaded it and
+- `live` → **Live** after a recomposition loaded it and
   HMR confirmed the module; the row stays until the next start commits it. This
   means no load error and a responsive host, not a guarantee of correct service
   behavior.

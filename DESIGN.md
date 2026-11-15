@@ -75,7 +75,7 @@ profile from disk, so matching files alone do not prove the running module was
 replaced. The gate asks HMR for the loaded module URLs under the profile and
 only when none of that bundle's modules is stale does the entry become `live`.
 A live entry stays visible until the next start, which verifies and commits it;
-the row says "no breakage detected", which means no load error and a responsive
+the row says "Live", which means no load error and a responsive
 host, not a guarantee about service behavior.
 
 ## Data layout
