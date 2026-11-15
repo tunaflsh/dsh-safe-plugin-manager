@@ -35,6 +35,7 @@ No buttons; no POST routes.
 ## Limits
 
 - No revert after staging.
-- `registry:` overrides and `enabled: false` are refused.
+- `registry:` is forwarded to pnpm; `enabled: false` installs without selecting.
+- Build-script approvals are refused.
 - The manager's install-progress events are not emitted by the patched path.
 - The patch is DSH-internal and may need updating with DSH.

@@ -8,12 +8,15 @@
  * @module dsh-safe-plugin-manager
  */
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 import {
+  fail,
   install,
   profileFromDir,
+  select,
   status,
   verify,
 } from './lib/installer.js'
@@ -44,39 +47,6 @@ function sendJson(response, statusCode, value) {
 function isLoopback(request) {
   const address = request.socket?.remoteAddress ?? ''
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
-}
-
-function isSameOrigin(request) {
-  const origin = request.headers.origin
-  /* A browser sends Origin on a cross-site POST — and, in some Electron
-   * renderers, omits it for a same-origin one. Absence therefore cannot be
-   * treated as cross-site; the loopback restriction still fences the route. */
-  if (origin === undefined || origin === '') return true
-  const host = request.headers.host
-  if (typeof host !== 'string' || host === '') return false
-  try {
-    return new URL(origin).host === host
-  } catch {
-    return false
-  }
-}
-
-function readBody(request, limit = 16 * 1024) {
-  return new Promise((resolve, reject) => {
-    let size = 0
-    const chunks = []
-    request.on('data', (chunk) => {
-      size += chunk.length
-      if (size > limit) {
-        reject(new Error('request body too large'))
-        request.destroy()
-        return
-      }
-      chunks.push(chunk)
-    })
-    request.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-    request.on('error', reject)
-  })
 }
 
 /** Resolve a title for a session the host still has in memory. */
@@ -129,11 +99,54 @@ async function pendingLoaderTasks(ctx) {
 export function confirmedLiveEntryIds(hmr, profileDir, entries) {
   if (typeof hmr?.profileModules !== 'function' || typeof hmr.files?.compare !== 'function') return []
   const loaded = hmr.profileModules([profileDir])
-  const moduleUrls = (name) => loaded.filter((url) => url.includes(`/node_modules/${name}/`))
-  const dependencyNames = (name) => {
+  const pathOf = (url) => {
     try {
-      const manifest = JSON.parse(readFileSync(path.join(profileDir, 'node_modules', name, 'package.json'), 'utf8'))
-      return Object.keys(manifest.dependencies ?? {})
+      return url.startsWith('file:') ? realpathSync(fileURLToPath(url)) : realpathSync(url)
+    } catch {
+      try {
+        return url.startsWith('file:') ? fileURLToPath(url) : url
+      } catch {
+        return undefined
+      }
+    }
+  }
+  const loadedPaths = loaded.map(pathOf).filter(Boolean)
+  const dirOf = (name) => {
+    const dir = path.join(profileDir, 'node_modules', name)
+    try {
+      return realpathSync(dir)
+    } catch {
+      return dir
+    }
+  }
+  const urlsUnder = (name) => {
+    const dir = dirOf(name)
+    if (dir === undefined) return []
+    return loaded.filter((url, index) => {
+      const file = loadedPaths[index]
+      return file !== undefined && (file === dir || file.startsWith(`${dir}${path.sep}`))
+    })
+  }
+  const isFresh = (urls) => urls.length > 0 && hmr.files.compare(urls).stale.size === 0
+  const providerNames = (name) => {
+    try {
+      const base = path.join(profileDir, 'node_modules', name)
+      const manifest = JSON.parse(readFileSync(path.join(base, 'package.json'), 'utf8'))
+      const patches = manifest.dsh?.bundle?.patch
+      const files = Array.isArray(patches) ? patches : typeof patches === 'string' ? [patches] : []
+      const names = []
+      for (const file of files) {
+        try {
+          const text = readFileSync(path.resolve(base, file), 'utf8')
+          for (const match of text.matchAll(/^\s*name:\s*["']?([^"'\n]+)["']?/gm)) {
+            const provider = match[1].trim()
+            if (provider !== '') names.push(provider)
+          }
+        } catch {
+          /* a missing patch contributes no provider names */
+        }
+      }
+      return [...new Set(names)]
     } catch {
       return []
     }
@@ -141,14 +154,22 @@ export function confirmedLiveEntryIds(hmr, profileDir, entries) {
   const ids = []
   for (const entry of entries) {
     if (entry.state !== 'restart-required' || typeof entry.package?.name !== 'string') continue
-    let urls = moduleUrls(entry.package.name)
-    if (urls.length === 0) {
-      /* A patch-only bundle has no module of its own; its provider code lives
-       * in dependencies such as @morlay/dsh-sandbox-local. Confirm those. */
-      for (const dependency of dependencyNames(entry.package.name)) urls = urls.concat(moduleUrls(dependency))
+    const name = entry.package.name
+    let urls = urlsUnder(name)
+    if (!isFresh(urls)) {
+      /* A patch-only bundle has no module of its own; confirm the packages its
+       * patch names (for example @morlay/dsh-sandbox-local). */
+      const providers = providerNames(name)
+      const groups = providers.length > 0 ? providers : Object.keys((() => {
+        try {
+          return JSON.parse(readFileSync(path.join(profileDir, 'node_modules', name, 'package.json'), 'utf8')).dependencies ?? {}
+        } catch {
+          return {}
+        }
+      })())
+      urls = groups.flatMap((provider) => urlsUnder(provider))
     }
-    if (urls.length === 0) continue
-    if (hmr.files.compare(urls).stale.size === 0) ids.push(entry.id)
+    if (isFresh(urls)) ids.push(entry.id)
   }
   return ids
 }
@@ -304,72 +325,148 @@ export function apply(ctx, rawConfig) {
   ctx.inject(['pluginManager'], (managerCtx) => {
     managerCtx.effect(() => {
       const manager = managerCtx.pluginManager
+      let tail = Promise.resolve()
       let activation = Promise.resolve()
+      let disposed = false
+      /** Serialize every mutation from call entry through activation scheduling. */
+      const serialize = (task) => {
+        const run = tail.then(task, task)
+        tail = run.catch(() => {})
+        return run
+      }
       const waitForActivation = () => activation.catch(() => {})
 
-      const scheduleActivation = () => {
-        const previous = activation.catch(() => {})
-        activation = (async () => {
-          await previous
-          await new Promise((resolve) => setTimeout(resolve, 0))
-          const hmr = ctx.get?.('hmr')
-          if (hmr !== undefined) {
-            try {
-              await hmr.runExclusive(() => hmr.reconcileProfile())
-            } catch (error) {
-              managerCtx.logger?.warn?.(`dsh-safe-plugin-manager: recomposition failed: ${String(error?.message ?? error)}`)
-            }
-          }
-          await refreshLive()
+      const activate = (id) => {
+        let release
+        let settled = false
+        activation = new Promise((resolve) => { release = resolve })
+        pendingRelease = release
+        const finish = () => {
+          if (settled) return
+          settled = true
+          if (activationTimer !== null) clearTimeout(activationTimer)
+          activationTimer = null
+          pendingRelease = null
+          release()
           broadcast()
-        })()
+        }
+        const timeoutTimer = setTimeout(async () => {
+          managerCtx.logger?.warn?.('dsh-safe-plugin-manager: activation timed out')
+          try {
+            await fail(profile, id, new Error('activation timed out'))
+          } catch {
+            /* recording the failure must not keep the gate closed */
+          }
+          finish()
+        }, 120_000)
+        activationTimer = setTimeout(async () => {
+          if (disposed) {
+            clearTimeout(timeoutTimer)
+            finish()
+            return
+          }
+          try {
+            const hmr = ctx.get?.('hmr')
+            if (hmr !== undefined) {
+              await hmr.runExclusive(async () => {
+                await select(profile, { id })
+                await hmr.reconcileProfile()
+              })
+            } else {
+              await select(profile, { id })
+            }
+            await refreshLive()
+          } catch (error) {
+            managerCtx.logger?.warn?.(`dsh-safe-plugin-manager: activation failed: ${String(error?.message ?? error)}`)
+            try {
+              await fail(profile, id, error)
+            } catch {
+              /* recording the failure must not break the service */
+            }
+          } finally {
+            clearTimeout(timeoutTimer)
+            finish()
+          }
+        }, 50)
+        return activation
       }
 
-      const originalInstall = manager.installBundle.bind(manager)
-      const originalRemove = manager.removeBundle.bind(manager)
-      const originalSetBundle = manager.setBundleEnabled.bind(manager)
-      const originalSetPlugin = manager.setPluginEnabled.bind(manager)
+      const names = ['installBundle', 'removeBundle', 'setBundleEnabled', 'setPluginEnabled']
+      const previous = Object.fromEntries(names.map((name) => [name, manager[name]]))
+      const own = Object.fromEntries(names.map((name) => [name, Object.hasOwn(manager, name)]))
+      const wrappers = {}
+      let activationTimer = null
+      let pendingRelease = null
 
-      manager.installBundle = async (spec, options = {}) => {
+      wrappers.installBundle = (spec, options = {}) => serialize(async () => {
+        if (disposed) throw new Error('the safe plugin manager is disposed')
         await waitForActivation()
-        if (options.enabled === false) throw new Error('the safe install path always enables a new bundle')
-        if (options.registry !== undefined) throw new Error('the safe install path does not support a registry override')
+        if (options.approvedBuilds !== undefined) {
+          throw new Error('the safe install path cannot record build-script approvals')
+        }
+        const enabled = options.enabled !== false
         const result = await install(profile, { target: spec, reason: 'plugin_manager install' }, {
           allowedRoots: config.allowedRoots,
-          runScripts: options.approvedBuilds === undefined ? config.runScripts : true,
+          runScripts: config.runScripts,
+          registry: options.registry,
+          saveExact: options.saveExact === true,
+          select: false,
           timeoutMs: config.installTimeoutMs,
         })
-        scheduleActivation()
+        if (options.expected?.name !== undefined && result.package?.name !== options.expected.name) {
+          throw new Error(`installed ${result.package?.name ?? 'nothing'}, expected ${options.expected.name}`)
+        }
+        if (options.expected?.version !== undefined && result.package?.version !== options.expected.version) {
+          throw new Error(`installed ${result.package?.version ?? 'nothing'}, expected ${options.expected.version}`)
+        }
+        if (enabled) activate(result.id)
+        ctx.emit?.('plugin-manager/changed', { reason: 'install' })
         return {
           stage: 'install',
-          target: spec,
-          enabled: true,
+          target: result.package?.name ?? spec,
+          enabled,
           changed: true,
-          application: 'restart-required',
+          application: enabled ? 'restart-required' : 'applied',
+          ...(enabled ? {} : { restartReason: 'not-selected' }),
           bundle: result.package?.name,
           version: result.package?.version,
           warnings: [],
-          packageResult: { exitCode: 0, output: '' },
+          packageResult: { exitCode: 0, output: '', truncated: false, logPath: '' },
         }
-      }
-      manager.removeBundle = async (...args) => {
+      })
+      wrappers.removeBundle = (...args) => serialize(async () => {
+        if (disposed) throw new Error('the safe plugin manager is disposed')
         await waitForActivation()
-        return originalRemove(...args)
-      }
-      manager.setBundleEnabled = async (...args) => {
+        return previous.removeBundle.apply(manager, args)
+      })
+      wrappers.setBundleEnabled = (...args) => serialize(async () => {
+        if (disposed) throw new Error('the safe plugin manager is disposed')
         await waitForActivation()
-        return originalSetBundle(...args)
-      }
-      manager.setPluginEnabled = async (...args) => {
+        return previous.setBundleEnabled.apply(manager, args)
+      })
+      wrappers.setPluginEnabled = (...args) => serialize(async () => {
+        if (disposed) throw new Error('the safe plugin manager is disposed')
         await waitForActivation()
-        return originalSetPlugin(...args)
-      }
+        return previous.setPluginEnabled.apply(manager, args)
+      })
+      manager.installBundle = wrappers.installBundle
+      manager.removeBundle = wrappers.removeBundle
+      manager.setBundleEnabled = wrappers.setBundleEnabled
+      manager.setPluginEnabled = wrappers.setPluginEnabled
 
       return () => {
-        manager.installBundle = originalInstall
-        manager.removeBundle = originalRemove
-        manager.setBundleEnabled = originalSetBundle
-        manager.setPluginEnabled = originalSetPlugin
+        disposed = true
+        if (activationTimer !== null) clearTimeout(activationTimer)
+        activationTimer = null
+        if (pendingRelease !== null) {
+          pendingRelease()
+          pendingRelease = null
+        }
+        for (const name of names) {
+          if (manager[name] !== wrappers[name]) continue
+          if (own[name]) manager[name] = previous[name]
+          else delete manager[name]
+        }
       }
     }, 'dsh-safe-plugin-manager: safe install path')
   })
