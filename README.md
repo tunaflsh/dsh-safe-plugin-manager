@@ -10,11 +10,11 @@ This is not a separate install tool any more. Agents keep calling
 ## How it works
 
 1. `plugin_manager install_bundle` is routed through this plugin's installer:
-   the package manager runs, the dependency is saved, and a new bundle row is
-   appended. The entry becomes `restart-required`.
-2. The tool call returns without reconciling. A host-side task then runs
-   `hmr.reconcileProfile()` outside the call, so a provider swap cannot deadlock
-   against the install call.
+   the package manager runs and the dependency is saved; the entry becomes
+   `installed` without a bundle row.
+2. The tool call returns. A host-side task then takes the profile lock, appends
+   the bundle row, and runs `hmr.reconcileProfile()` outside the call, so a
+   provider swap cannot deadlock against the install call.
 3. Mutating `plugin_manager` calls (`install_bundle`, `remove_bundle`,
    `set_bundle`, `set_plugin`) wait for that activation to finish before they
    run.
@@ -73,6 +73,8 @@ failed or stale. The panel is display-only.
 - `live` — **Live**: HMR confirmed the loaded module, directly or through a
   patch-only bundle's dependencies.
 - `failed` — the verification error in red.
+- `installed` — **Installed (not selected)**; the package is present but its
+  bundle row has not been selected yet.
 - `stale` — the version-mismatch error in red.
 
 “Live” means the module reloaded with no load error and the host kept
