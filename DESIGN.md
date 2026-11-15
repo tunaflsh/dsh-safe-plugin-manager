@@ -56,7 +56,7 @@ safe_revert / panel Revert
 ## State machine
 
 ```
-install ──→ restart-required ──(next start)──→ verified
+install ──→ restart-required ──(next start)──→ verified (committed, removed)
                      │
                      ├──(checks fail)──→ failed
                      └──(revert)──→ reverted
@@ -105,8 +105,8 @@ removed outside the installer is recorded as dropped.
 - A **Pending installs** row in the left sidebar (`sidebar.panellist`) whose
   icon carries a dot while an entry is `restart-required` or `failed`.
 - The panel (`main`, key = the row id) lists entries still awaiting a restart
-  (`restart-required`) or failing verification (`failed`); verified entries
-  leave the list. Every listed entry has **Revert**.
+  (`restart-required`) or failing verification (`failed`); verified entries are
+  removed from the queue. Every listed entry has **Revert**.
 - The status feed is read-only; revert is a same-origin POST (loopback +
   `Origin` host equals `Host`), and the same action is `safe_revert`. The
   session link shows the live title from `ctx.sessions`/`ctx.sessionTitle`, or the
