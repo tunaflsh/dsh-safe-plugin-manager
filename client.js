@@ -270,6 +270,17 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'uiWorkspace'],
       apply(ctx) {
+        /* The host pushes a change notice after every install, revert and
+         * verification; refresh the shared queue when it arrives. */
+        try {
+          const events = new EventSource('safe-install/events')
+          events.onmessage = () => {
+            void refreshQueue()
+          }
+          ctx.effect(() => () => events.close(), 'safe-install: change events')
+        } catch {
+          /* EventSource is optional; the on-open refresh still works */
+        }
         navigate = (id) => {
           try {
             ctx.uiWorkspace?.openSession?.(id)
