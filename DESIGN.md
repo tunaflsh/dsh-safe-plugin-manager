@@ -78,7 +78,7 @@ bundle and wrongly mark it failed.
 
 ```
 <profile>/.safe-install/
-  pending.json       marker: state, package, source, backup, attempts
+  pending.json       entries: state, package, target, actor, backup, attempts
   journal.jsonl      append-only: install / cancel / verify / refusals
   backups/<id>/      package.json, pnpm-lock.yaml, pnpm-workspace.yaml,
                      cordis.patch.yml, installed/ (the replaced package tree)
@@ -120,7 +120,7 @@ cut deliberately stops at two tools, one sidebar row, and its small HTTP surface
 
 ## Test plan and what was run
 
-- Unit: source classification, GitHub normalization, manifest problems,
+- Unit: target parsing, manifest problems,
   update-vs-new mode (`npm test`).
 - Temp-profile drill with the real package manager: new bundle appends the row
   and leaves the rest untouched; update leaves the selection unchanged; cancel

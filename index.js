@@ -247,33 +247,22 @@ export function apply(ctx, rawConfig) {
       const installDefinition = {
         name: TOOL_INSTALL,
         description:
-          'Install a plugin bundle but defer activation until the next DSH start. Use it when a plugin_manager '
-          + 'install would crash the running host — providing a service other plugins inject (sandbox, filesystem, '
-          + 'web, LLM, tools, session). Requires approval.',
+          'Install a bundle like plugin_manager install_bundle, but defer activation until the next DSH start. Use it '
+          + 'when a plugin_manager install would crash the running host — providing a service other plugins inject '
+          + '(sandbox, filesystem, web, LLM, tools, session). Requires approval.',
         parameters: {
           type: 'object',
           properties: {
-            source: {
-              type: 'string',
-              enum: ['local', 'npm', 'github'],
-              description: 'Where the package comes from.',
-            },
             target: {
               type: 'string',
-              description:
-                'Absolute path to a .tgz or package directory (local), an npm spec such as name@1.2.3 (npm), '
-                + 'or github:owner/repo#ref / a GitHub HTTPS URL (github); link:/portal: specs are refused.',
-            },
-            name: {
-              type: 'string',
-              description: 'Package name, only when it cannot be inferred from the artifact or spec.',
+              description: 'Same forms as plugin_manager install_bundle; link:/portal:/workspace: are refused.',
             },
             reason: {
               type: 'string',
               description: 'Why this install needs a restart.',
             },
           },
-          required: ['source', 'target'],
+          required: ['target'],
           additionalProperties: false,
         },
         output: {
@@ -299,16 +288,15 @@ export function apply(ctx, rawConfig) {
         async execute(args, exec) {
           try {
             const input = {
-              source: args?.source,
               target: args?.target,
-              name: typeof args?.name === 'string' && args.name !== '' ? args.name : undefined,
               reason: typeof args?.reason === 'string' ? args.reason : '',
             }
+            if (typeof input.target !== 'string' || input.target === '') throw new Error('install needs a target')
             await requireApproval(
               ctx,
               exec,
               TOOL_INSTALL,
-              `${TOOL_INSTALL} ${input.source}:${input.target} (profile ${profile.dir})`,
+              `${TOOL_INSTALL} ${input.target} (profile ${profile.dir})`,
               config,
             )
             exec.signal?.throwIfAborted?.()

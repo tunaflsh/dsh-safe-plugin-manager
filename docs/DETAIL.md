@@ -8,16 +8,17 @@ or a version swap where the running process must keep its current code. It stage
 the package and the manifest dependency, records what is pending, and leaves the
 new bundle unselected until DSH is down.
 
-## Sources
+## Target forms
 
-| Source | `target` | Notes |
-|---|---|---|
-| `local` | absolute path to a `.tgz` or a package directory | packed with `pnpm pack`; must be under `allowedRoots` |
-| `npm` | `name@version` or a range/tag | resolved by the profile's package manager |
-| `github` | `github:owner/repo#ref` or a GitHub HTTPS URL | pinned refs only in practice |
+Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
+`workspace:` are refused.
 
-`link:` and `portal:` sources are refused on purpose — a linked package keeps its
-modules live and defeats the restart boundary.
+| Form | Example |
+|---|---|
+| local path | `/home/me/artifacts/my-plugin-0.2.0.tgz`, `/home/me/src/my-plugin`, `file:/…` |
+| registry | `my-plugin@0.2.0`, `@scope/my-plugin` |
+| git | `github:owner/repo#ref`, a GitHub/GitLab HTTPS repository URL |
+| tarball URL | `https://host/my-plugin-0.2.0.tgz` |
 
 ## What happens on a call
 
