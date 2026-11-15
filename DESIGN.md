@@ -35,6 +35,15 @@ immediately; the card still asks for a restart. An *update* to an
 already-selected bundle never changes the selection, so it triggers no
 recomposition at all. This is the price of "plugin only, no CLI".
 
+## Deferred activation
+
+The write-now model below armed every pending install: any later recomposition
+re-imported the changed module files and, for a provider, deadlocked the host.
+The replacement is staged: nothing outside `.safe-install` is written while the
+host runs, and a pre-boot step applies the plan with the host stopped. The
+classification of safe vs deferred writes and the staging layout are in
+[`docs/STAGING.md`](docs/STAGING.md).
+
 ## Flow
 
 ```
