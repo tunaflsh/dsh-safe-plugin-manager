@@ -225,7 +225,13 @@ window.__ModuleLoader__.load({
         ? `${entry.name}${entry.version ? `@${entry.version}` : ''}`
         : entry.target ?? 'install'
       const status =
-        entry.state === 'pending' ? text('Queued', '已排队') : entry.state === 'restart-required' ? text('Staged', '已暂存') : null
+        entry.state === 'pending'
+          ? text('Queued', '已排队')
+          : entry.state === 'restart-required'
+            ? text('Staged', '已暂存')
+            : entry.state === 'live'
+              ? text('Live — no breakage detected', '已生效 — 未检测到损坏')
+              : null
       const problem =
         entry.state === 'failed' || entry.state === 'stale'
           ? messages.join('; ') || text('verification failed', '校验失败')
@@ -243,7 +249,11 @@ window.__ModuleLoader__.load({
             h('span', { style: styles.name, children: label }),
             entry.mode ? h('span', { style: styles.mode, children: entry.mode }) : null,
           ),
-          status ? h('div', { style: styles.meta, children: status }) : null,
+          problem
+            ? h('div', { style: styles.problems, children: problem })
+            : status
+              ? h('div', { style: styles.meta, children: status })
+              : null,
           entry.reason ? h('div', { style: styles.meta, children: entry.reason }) : null,
           entry.actor?.session
             ? h(
@@ -252,7 +262,6 @@ window.__ModuleLoader__.load({
                 sessionLabel(entry),
               )
             : null,
-          problem ? h('div', { style: styles.problems, children: problem }) : null,
           error ? h('div', { style: styles.problems, children: error }) : null,
         ),
         h(

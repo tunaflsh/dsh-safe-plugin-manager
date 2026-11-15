@@ -61,9 +61,16 @@ A **Pending installs** row carries a dot while work is queued or staged.
   header offers **Stage all** and **Drop all**.
 - `restart-required` — **Staged**; restart DSH as soon as possible (the panel
   description carries the warning). No buttons.
+- `live` — **Live — no breakage detected**: a recomposition activated it and
+  HMR confirmed the running module. The row stays until the next start, which
+  commits it. No buttons.
 - `failed` — the verification error in red; **Drop** removes the record only.
 - `stale` — the version-mismatch error in red, same style as `failed`; **Drop**
   removes the record only.
+
+“No breakage detected” means the module reloaded with no load error and the host
+kept answering; it is not a guarantee that the installed code behaves
+correctly.
 
 Stage/Drop are accepted only from this application's own origin (loopback +
 `Origin` host equals `Host`). Queued entries persist across restarts until they

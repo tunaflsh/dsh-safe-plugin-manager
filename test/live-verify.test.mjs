@@ -68,7 +68,7 @@ function liveVerify(profile, bundles) {
 
 const running = [{ name: NAME, installed: true, enabled: true }]
 
-test('live verification commits an entry whose bundle is installed and selected', async (t) => {
+test('live verification marks a running entry live and keeps it until the next start', async (t) => {
   const { profile, dir } = await makeProfile(t)
   await addInstalledPackage(dir, NAME, VERSION)
   await setQueue(profile, [entryFor('entry-1', NAME, VERSION)])
@@ -76,10 +76,12 @@ test('live verification commits an entry whose bundle is installed and selected'
   const { results } = await liveVerify(profile, running)
 
   assert.equal(results.length, 1)
-  assert.equal(results[0].state, 'verified')
+  assert.equal(results[0].state, 'live')
   assert.deepEqual(results[0].problems, [])
-  /* writeStore drops verified entries: the install is committed. */
-  assert.deepEqual(await queue(profile), [])
+  /* The row stays visible until the next start. */
+  const remaining = await queue(profile)
+  assert.equal(remaining.length, 1)
+  assert.equal(remaining[0].state, 'live')
 })
 
 test('a live check that cannot confirm the bundle leaves the entry restart-required', async (t) => {
@@ -117,7 +119,7 @@ test('a live check that cannot confirm the bundle leaves the entry restart-requi
   })
 })
 
-test('a live check commits only the entries it can confirm', async (t) => {
+test('a live check marks only the entries it can confirm', async (t) => {
   const { profile, dir } = await makeProfile(t)
   await addInstalledPackage(dir, NAME, VERSION)
   await addInstalledPackage(dir, 'dsh-other-demo', '2.0.0')
@@ -131,14 +133,13 @@ test('a live check commits only the entries it can confirm', async (t) => {
   assert.deepEqual(
     results.map((result) => [result.id, result.state]),
     [
-      ['entry-good', 'verified'],
+      ['entry-good', 'live'],
       ['entry-waiting', 'restart-required'],
     ],
   )
   const remaining = await queue(profile)
-  assert.equal(remaining.length, 1)
-  assert.equal(remaining[0].id, 'entry-waiting')
-  assert.equal(remaining[0].state, 'restart-required')
+  assert.equal(remaining.length, 2)
+  assert.deepEqual(remaining.map((entry) => entry.state).sort(), ['live', 'restart-required'])
 })
 
 test('startup verification still requires the bundle to be among the started ones', async (t) => {
@@ -156,4 +157,17 @@ test('startup verification still requires the bundle to be among the started one
   assert.equal(results[0].state, 'failed')
   assert.ok(results[0].problems.some((problem) => problem.code === 'not-started'))
   assert.equal((await queue(profile))[0].state, 'failed')
+})
+
+test('a live entry is committed at the next start', async (t) => {
+  const { profile, dir } = await makeProfile(t)
+  await addInstalledPackage(dir, NAME, VERSION)
+  await setQueue(profile, [{ ...entryFor('entry-1', NAME, VERSION), state: 'live' }])
+  const { results } = await verify(profile, {
+    bundles: running,
+    startedBundles: [NAME],
+    since: Date.now() + 1000,
+  })
+  assert.equal(results[0].state, 'verified')
+  assert.deepEqual(await queue(profile), [])
 })

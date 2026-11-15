@@ -43,6 +43,10 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 - `pending` → **Queued**, with **Stage** and **Drop**; the header offers
   **Stage all (n)** and **Drop all (n)**.
 - `restart-required` → **Staged**; no buttons.
+- `live` → **Live — no breakage detected** after a recomposition loaded it and
+  HMR confirmed the module; the row stays until the next start commits it. This
+  means no load error and a responsive host, not a guarantee of correct service
+  behavior.
 - `failed` / `stale` → the verification or version-mismatch message in red, with
   **Drop** (record only).
 - A verified install is committed and leaves the panel, either at start or live

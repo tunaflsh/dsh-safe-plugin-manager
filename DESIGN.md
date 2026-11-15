@@ -69,12 +69,14 @@ version and files, the manager's `installed/enabled/error` fields, and
 membership in `profileContext.startedBundles`. An entry whose dependency was
 removed outside the installer is recorded as dropped.
 
-The status route may also commit a `restart-required` entry after a
+The status route may also confirm a `restart-required` entry after a
 recomposition, but only behind an HMR freshness gate: `listBundles()` reads the
 profile from disk, so matching files alone do not prove the running module was
 replaced. The gate asks HMR for the loaded module URLs under the profile and
-commits only when none of that bundle's modules is stale. Without HMR evidence,
-the entry waits for the next start.
+only when none of that bundle's modules is stale does the entry become `live`.
+A live entry stays visible until the next start, which verifies and commits it;
+the row says "no breakage detected", which means no load error and a responsive
+host, not a guarantee about service behavior.
 
 ## Data layout
 
