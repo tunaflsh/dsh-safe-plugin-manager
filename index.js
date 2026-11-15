@@ -270,7 +270,7 @@ export function apply(ctx, rawConfig) {
             },
             reason: {
               type: 'string',
-              description: 'Short note about this install.',
+              description: 'Why this install needs a restart.',
             },
           },
           required: ['source', 'target'],
