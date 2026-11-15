@@ -26,7 +26,7 @@ import { acquireLock } from './lib/paths.js'
 export const name = 'dsh-safe-plugin-manager'
 
 /** Per-service, per-method patch layers for out-of-order cleanup. */
-const patchStacks = new WeakMap()
+const PATCH_STACKS = Symbol.for('dsh-safe-plugin-manager.patch-layers')
 
 const ROUTE_STATUS = '/safe-install/status'
 const ROUTE_EVENTS = '/safe-install/events'
@@ -236,6 +236,7 @@ export function apply(ctx, rawConfig) {
   }
   /* Entries installed before this value belong to this start; later ones wait. */
   const processStartedAt = Date.now() - Math.round(process.uptime() * 1000)
+  let activationStatus = null
 
   /** Promote restart-required entries whose loaded modules HMR reports fresh. */
   async function refreshLive() {
@@ -310,7 +311,25 @@ export function apply(ctx, rawConfig) {
             try {
               await refreshLive()
               const snapshot = await status(profile)
-              sendJson(response, 200, { ok: true, ...cardStatus(snapshot, ctx) })
+              const payload = cardStatus(snapshot, ctx)
+              if (activationStatus !== null) {
+                payload.entries.push({
+                  id: 'activation-timeout',
+                  state: 'failed',
+                  name: 'activation',
+                  version: null,
+                  mode: null,
+                  target: null,
+                  reason: activationStatus.message,
+                  actor: null,
+                  sessionTitle: null,
+                  verification: {
+                    state: 'failed',
+                    problems: [{ code: 'activation-timeout', message: activationStatus.message }],
+                  },
+                })
+              }
+              sendJson(response, 200, { ok: true, ...payload })
             } catch (error) {
               sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
             }
@@ -389,20 +408,33 @@ export function apply(ctx, rawConfig) {
           settled = true
           if (activationTimer !== null) clearTimeout(activationTimer)
           activationTimer = null
+          if (pendingTimeout !== null) clearTimeout(pendingTimeout)
+          pendingTimeout = null
           pendingRelease = null
+          if (activationStatus?.id === id) activationStatus = null
           release()
           broadcast()
         }
         const timeoutTimer = setTimeout(async () => {
+          pendingTimeout = null
+          if (disposed) return
           managerCtx.logger?.warn?.('dsh-safe-plugin-manager: activation timed out')
-          try {
-            await fail(profile, id, new Error('activation timed out'))
-          } catch {
-            /* the gate stays closed until the operation settles */
+          activationStatus = {
+            state: 'timeout',
+            id,
+            message: 'activation timed out; restart DSH to recover',
+            at: new Date().toISOString(),
           }
           ctx.emit?.('plugin-manager/changed', { reason: 'install' })
           broadcast()
+          try {
+            /* Zero wait: a hung activation still holds the profile lock. */
+            await fail(profile, id, new Error(activationStatus.message), { lockWaitMs: 0 })
+          } catch {
+            /* the in-memory status still makes the timeout visible */
+          }
         }, config.activationTimeoutMs)
+        pendingTimeout = timeoutTimer
         activationTimer = setTimeout(async () => {
           if (disposed) {
             clearTimeout(timeoutTimer)
@@ -446,10 +478,14 @@ export function apply(ctx, rawConfig) {
       const names = ['installBundle', 'removeBundle', 'setBundleEnabled', 'setPluginEnabled', 'setVersionExemption', 'updateBundle']
         .filter((name) => typeof raw[name] === 'function')
       const previous = Object.fromEntries(names.map((name) => [name, raw[name]]))
-      const stacks = patchStacks.get(raw) ?? new Map()
-      patchStacks.set(raw, stacks)
+      let stacks = raw[PATCH_STACKS]
+      if (stacks === undefined) {
+        stacks = new Map()
+        Object.defineProperty(raw, PATCH_STACKS, { value: stacks, configurable: true })
+      }
       const wrappers = {}
       let activationTimer = null
+      let pendingTimeout = null
       let pendingRelease = null
 
       wrappers.installBundle = (spec, options = {}) => serialize(async () => {
@@ -524,6 +560,8 @@ export function apply(ctx, rawConfig) {
         disposed = true
         if (activationTimer !== null) clearTimeout(activationTimer)
         activationTimer = null
+        if (pendingTimeout !== null) clearTimeout(pendingTimeout)
+        pendingTimeout = null
         if (pendingRelease !== null) {
           pendingRelease()
           pendingRelease = null
@@ -534,13 +572,20 @@ export function apply(ctx, rawConfig) {
           const index = stack.findIndex((layer) => layer.wrapper === wrappers[name])
           if (index < 0) continue
           const [layer] = stack.splice(index, 1)
-          if (index < stack.length) {
-            /* A layer above remains; make it skip this layer when it restores. */
-            stack[index].previousDescriptor = layer.previousDescriptor
-          } else if (layer.previousDescriptor !== undefined) {
-            Object.defineProperty(raw, name, layer.previousDescriptor)
-          } else {
-            delete raw[name]
+          const above = index < stack.length ? stack[index] : undefined
+          const current = Object.getOwnPropertyDescriptor(raw, name)
+          if (current?.value === layer.wrapper) {
+            if (above !== undefined) {
+              /* A layer above remains; make it skip this layer when it restores. */
+              above.previousDescriptor = layer.previousDescriptor
+            } else if (layer.previousDescriptor !== undefined) {
+              Object.defineProperty(raw, name, layer.previousDescriptor)
+            } else {
+              delete raw[name]
+            }
+          } else if (above !== undefined) {
+            /* Preserve an external writer as the layer above's restore target. */
+            above.previousDescriptor = current?.value === above.wrapper ? layer.previousDescriptor : current
           }
           if (stack.length === 0) stacks.delete(name)
         }
