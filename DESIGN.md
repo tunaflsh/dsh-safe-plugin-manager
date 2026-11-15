@@ -45,6 +45,8 @@ safe_install
   ├─ pnpm add, save the dependency, append a new bundle row
   ├─ record the previous spec/version and copy a local artifact when this is an update
   └─ entry restart-required + journal
+next recomposition (restart or another bundle change)
+  ├─ the new bundle row is loaded with the installed files
 next start
   ├─ startup verification for entries installed before this process
   └─ verified | failed

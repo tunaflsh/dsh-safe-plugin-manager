@@ -13,8 +13,9 @@ new code or a new bundle must not be relied on until DSH restarts.
    profile selection.
 2. For an **update**, the install also records the previous spec and version of
    the package.
-3. The entry waits as `restart-required` until the next start verifies it. The
-   sidebar row carries a dot meanwhile. Installing the same package again
+3. The entry waits as `restart-required`. The bundle activates at the next host
+   recomposition — a restart, or another plugin install/removal — and the next
+   start verifies it. The sidebar row carries a dot meanwhile. Installing the same package again
    overwrites that entry instead of adding a second one.
 4. **Revert** undoes an entry at any time: a new bundle is removed again
    (selection, dependency, package), and an update reinstalls the recorded
