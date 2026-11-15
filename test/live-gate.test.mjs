@@ -49,7 +49,10 @@ test('a patch-only bundle is confirmed through a fresh dependency module', async
       name: 'sandbox-profile',
       dependencies: { 'sandbox-local': '1.0.0' },
     }))
-    const dependencyUrl = `file://${dir}/node_modules/sandbox-local/dist/index.mjs`
+    const dependencyDir = path.join(dir, 'node_modules', 'sandbox-local')
+    await mkdir(dependencyDir, { recursive: true })
+    await writeFile(path.join(dependencyDir, 'package.json'), JSON.stringify({ name: 'sandbox-local', version: '1.0.0' }))
+    const dependencyUrl = `file://${dependencyDir}/dist/index.mjs`
     const result = confirmedLiveEntryIds(
       hmr([dependencyUrl]),
       dir,

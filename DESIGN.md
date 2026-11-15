@@ -73,7 +73,8 @@ red. No buttons, no POST routes. SSE refreshes the list after an activation.
 - A failed install restores the captured profile files.
 - `link:` updates are refused.
 - Local targets resolve under `allowedRoots`.
-- `registry:` overrides and `enabled: false` are rejected by the safe path.
+- `registry:` is forwarded to pnpm; `enabled: false` installs without selecting.
+- Build-script approvals are refused because the safe path cannot record them.
 
 ## Limitations
 

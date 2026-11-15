@@ -41,8 +41,10 @@ does not queue. The panel has no buttons.
 
 Local paths must be absolute and inside `allowedRoots`.
 
-The safe path does not support `registry:` overrides or `enabled: false`; both
-throw instead of silently changing semantics.
+`registry:` is passed through to pnpm. `enabled: false` installs the package
+without selecting its bundle row. Build-script approvals are refused because
+the safe path cannot record them; use `config.runScripts` for a profile that
+trusts them.
 
 ## Configuration
 

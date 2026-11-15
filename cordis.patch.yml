@@ -7,7 +7,6 @@
 #                 (default: $HOME — tighten this to your artifact directory)
 #   runScripts    true runs package install scripts; default false keeps staging
 #                 free of unapproved code execution
-#   requireApproval  default true; every install asks the approval channel
 #   installTimeoutMs default 240000
 - insert:
     - id: safe-plugin-manager
@@ -15,5 +14,4 @@
       config:
         allowedRoots: []
         runScripts: false
-        requireApproval: true
         installTimeoutMs: 240000

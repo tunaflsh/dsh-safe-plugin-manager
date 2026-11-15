@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { install, profileFromDir, queue, readStore, stage } from '../lib/installer.js'
+import { install, profileFromDir, queue, readStore, select, stage } from '../lib/installer.js'
 
 /** A stand-in for pnpm: it copies a local directory into node_modules and saves the dependency. */
 function fakePackageManager(dir) {
@@ -116,6 +116,23 @@ test('install queues and stages in one step', async (t) => {
   const manifest = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
   assert.equal(manifest.dependencies['dsh-apply-demo'], `file:${bundle}`)
   assert.ok(manifest.dsh.profile.bundles.includes('dsh-apply-demo'))
+  const store = await readStore(profile)
+  assert.equal(store.entries.find((entry) => entry.id === result.id).state, 'restart-required')
+})
+
+test('install without selection defers the bundle row until select', async (t) => {
+  const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-pm-'))
+  t.after(() => rm(pmDir, { recursive: true, force: true }))
+  const { profile, dir } = await makeProfile(t, pmDir)
+  const bundle = await makeBundle(t)
+  const result = await install(profile, { target: bundle }, { allowedRoots: [os.tmpdir()], select: false })
+  assert.equal(result.state, 'installed')
+  const before = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
+  assert.equal(before.dependencies['dsh-apply-demo'], `file:${bundle}`)
+  assert.ok(!before.dsh.profile.bundles.includes('dsh-apply-demo'))
+  await select(profile, { id: result.id })
+  const after = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
+  assert.ok(after.dsh.profile.bundles.includes('dsh-apply-demo'))
   const store = await readStore(profile)
   assert.equal(store.entries.find((entry) => entry.id === result.id).state, 'restart-required')
 })
