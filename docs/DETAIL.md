@@ -28,8 +28,9 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 2. For an update, the previous spec and version are recorded.
 3. The entry waits as `restart-required` until the next start verifies it.
 4. **Revert** removes a new bundle again (selection, dependency, package) or
-   reinstalls the version an update replaced. Reverting an update is a live
-   install and needs its own restart.
+   reinstalls the version an update replaced. The running host already has that
+   version, so a reverted update needs no restart; a local artifact is copied at
+   install time so the revert survives its deletion.
 
 ## The sidebar entry
 
@@ -50,5 +51,5 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 - Verification runs after this plugin loads; a host that cannot start keeps the
   applied entry and the dot for diagnosis.
 - Revert of an update reinstalls the previous version; revert of a new bundle
-  removes it.
+  removes it. Updating a `link:` package is refused.
 - The plugin does not restart DSH, edit session data, or manage registry versions.

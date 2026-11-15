@@ -42,14 +42,14 @@ safe_install
   ├─ approval
   ├─ parse target, allowlist, validate local artifacts
   ├─ pnpm add, save the dependency, append a new bundle row
-  ├─ record the previous spec/version when this is an update
+  ├─ record the previous spec/version and copy a local artifact when this is an update
   └─ entry restart-required + journal
 next start
   ├─ startup verification for entries installed before this process
   └─ verified | failed
 safe_revert / panel Revert
   ├─ new bundle: remove the row, the dependency and the package
-  └─ update: reinstall the recorded previous version (its own restart)
+  └─ update: reinstall the recorded previous version (live unchanged, no restart)
 ```
 
 ## State machine
@@ -58,8 +58,7 @@ safe_revert / panel Revert
 install ──→ restart-required ──(next start)──→ verified
                      │
                      ├──(checks fail)──→ failed
-                     └──(revert)──→ reverted        (new bundle)
-                     └──(revert)──→ restart-required (update reinstalled)
+                     └──(revert)──→ reverted
 ```
 
 Verification never mutates the composition. Per entry it reads the installed
@@ -74,6 +73,7 @@ removed outside the installer is recorded as dropped.
   pending.json       entries: state, target, package, previous, actor, reason
   journal.jsonl      append-only: stage / install / revert / verify / refusals
   apply-backups/<n>/ transient profile files captured for one install batch
+  artifacts/<id>/    local artifacts copied so an update can be reverted
 <profile>/package.json.lock    same writer lock the Harness manager takes
 ```
 
@@ -85,8 +85,10 @@ removed outside the installer is recorded as dropped.
 - **One writer**: an install/revert takes the profile lock and captures the
   profile files first, restoring them when the package manager fails.
 - **Revert is a reinstall, not a snapshot restore**: a new bundle is removed; an
-  update reinstalls the recorded previous spec, so later unrelated changes
-  survive.
+  update reinstalls the recorded previous spec (or its copied artifact), so
+  later unrelated changes survive.
+- **Linked packages are not updated**: an update whose current dependency is a
+  `link:` fails before the package manager runs.
 - **Allowlist**: local sources resolve under `config.allowedRoots`.
 - **No session writes**, no patch edits, no registry management.
 
