@@ -223,6 +223,8 @@ export function apply(ctx, rawConfig) {
               connection: 'keep-alive',
             })
             response.write('retry: 3000\n\n')
+            /* An initial event makes a reconnecting page refresh once. */
+            response.write(`data: {"t":${Date.now()}}\n\n`)
             subscribers.add(response)
             const keepAlive = setInterval(() => {
               try {
