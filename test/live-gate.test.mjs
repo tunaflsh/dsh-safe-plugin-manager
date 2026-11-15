@@ -63,3 +63,32 @@ test('a patch-only bundle is confirmed through a fresh dependency module', async
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('a partial provider set is not confirmed', async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-live-gate-'))
+  try {
+    const bundleDir = path.join(dir, 'node_modules', 'sandbox-profile')
+    await mkdir(bundleDir, { recursive: true })
+    await writeFile(path.join(bundleDir, 'package.json'), JSON.stringify({
+      name: 'sandbox-profile',
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+      dependencies: { 'provider-a': '1.0.0', 'provider-b': '1.0.0' },
+    }))
+    await writeFile(path.join(bundleDir, 'cordis.patch.yml'), '- insert:\n    - id: a\n      name: provider-a\n    - id: b\n      name: provider-b\n')
+    for (const provider of ['provider-a', 'provider-b']) {
+      const providerDir = path.join(dir, 'node_modules', provider)
+      await mkdir(providerDir, { recursive: true })
+      await writeFile(path.join(providerDir, 'package.json'), JSON.stringify({ name: provider, version: '1.0.0' }))
+    }
+    const a = `file://${path.join(dir, 'node_modules', 'provider-a', 'index.js')}`
+    const b = `file://${path.join(dir, 'node_modules', 'provider-b', 'index.js')}`
+    const entry = { id: 'provider', state: 'restart-required', package: { name: 'sandbox-profile' } }
+    assert.deepEqual(confirmedLiveEntryIds(hmr([a]), dir, [entry]), [])
+    assert.deepEqual(confirmedLiveEntryIds(hmr([a, b]), dir, [entry]), ['provider'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

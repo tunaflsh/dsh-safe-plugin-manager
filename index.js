@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 /**
  * dsh-safe-plugin-manager — host half.
  *
@@ -99,21 +100,28 @@ async function pendingLoaderTasks(ctx) {
 /** Entry ids whose loaded module under the profile matches the file on disk. */
 export function confirmedLiveEntryIds(hmr, profileDir, entries) {
   if (typeof hmr?.profileModules !== 'function' || typeof hmr.files?.compare !== 'function') return []
-  const loaded = hmr.profileModules([profileDir])
-  const pathOf = (url) => {
-    try {
-      return url.startsWith('file:') ? realpathSync(fileURLToPath(url)) : realpathSync(url)
-    } catch {
-      try {
-        return url.startsWith('file:') ? fileURLToPath(url) : url
-      } catch {
-        return undefined
-      }
-    }
+  let root = profileDir
+  try {
+    root = realpathSync(profileDir)
+  } catch {
+    /* a legacy path may not resolve; fall back to the supplied root */
   }
-  const loadedPaths = loaded.map(pathOf).filter(Boolean)
+  const loaded = hmr
+    .profileModules([root])
+    .map((url) => ({ url, file: (() => {
+      try {
+        return url.startsWith('file:') ? realpathSync(fileURLToPath(url)) : realpathSync(url)
+      } catch {
+        try {
+          return url.startsWith('file:') ? fileURLToPath(url) : url
+        } catch {
+          return undefined
+        }
+      }
+    })() }))
+    .filter((item) => item.file !== undefined)
   const dirOf = (name) => {
-    const dir = path.join(profileDir, 'node_modules', name)
+    const dir = path.join(root, 'node_modules', name)
     try {
       return realpathSync(dir)
     } catch {
@@ -122,18 +130,30 @@ export function confirmedLiveEntryIds(hmr, profileDir, entries) {
   }
   const urlsUnder = (name) => {
     const dir = dirOf(name)
-    if (dir === undefined) return []
-    return loaded.filter((url, index) => {
-      const file = loadedPaths[index]
-      return file !== undefined && (file === dir || file.startsWith(`${dir}${path.sep}`))
-    })
+    return loaded
+      .filter(({ file }) => file === dir || file.startsWith(`${dir}${path.sep}`))
+      .map(({ url }) => url)
   }
   const isFresh = (urls) => urls.length > 0 && hmr.files.compare(urls).stale.size === 0
+  const manifestOf = (name) => {
+    try {
+      return JSON.parse(readFileSync(path.join(root, 'node_modules', name, 'package.json'), 'utf8'))
+    } catch {
+      return undefined
+    }
+  }
+  const declaredDependencies = (name) => {
+    const manifest = manifestOf(name)
+    return [...new Set([
+      ...Object.keys(manifest?.dependencies ?? {}),
+      ...Object.keys(manifest?.optionalDependencies ?? {}),
+    ])]
+  }
   const providerNames = (name) => {
     try {
-      const base = path.join(profileDir, 'node_modules', name)
-      const manifest = JSON.parse(readFileSync(path.join(base, 'package.json'), 'utf8'))
-      const patches = manifest.dsh?.bundle?.patch
+      const base = path.join(root, 'node_modules', name)
+      const manifest = manifestOf(name)
+      const patches = manifest?.dsh?.bundle?.patch
       const files = Array.isArray(patches) ? patches : typeof patches === 'string' ? [patches] : []
       const names = []
       for (const file of files) {
@@ -156,21 +176,16 @@ export function confirmedLiveEntryIds(hmr, profileDir, entries) {
   for (const entry of entries) {
     if (entry.state !== 'restart-required' || typeof entry.package?.name !== 'string') continue
     const name = entry.package.name
-    let urls = urlsUnder(name)
-    if (!isFresh(urls)) {
-      /* A patch-only bundle has no module of its own; confirm the packages its
-       * patch names (for example @morlay/dsh-sandbox-local). */
-      const providers = providerNames(name)
-      const groups = providers.length > 0 ? providers : Object.keys((() => {
-        try {
-          return JSON.parse(readFileSync(path.join(profileDir, 'node_modules', name, 'package.json'), 'utf8')).dependencies ?? {}
-        } catch {
-          return {}
-        }
-      })())
-      urls = groups.flatMap((provider) => urlsUnder(provider))
+    if (isFresh(urlsUnder(name))) {
+      ids.push(entry.id)
+      continue
     }
-    if (isFresh(urls)) ids.push(entry.id)
+    /* A patch-only bundle has no module of its own. Its patch names provider
+     * packages; every declared provider dependency must be loaded and fresh. */
+    const declared = declaredDependencies(name)
+    const providers = providerNames(name).filter((provider) => declared.includes(provider))
+    const groups = providers.length > 0 ? providers : declared
+    if (groups.length > 0 && groups.every((provider) => isFresh(urlsUnder(provider)))) ids.push(entry.id)
   }
   return ids
 }
@@ -330,8 +345,10 @@ export function apply(ctx, rawConfig) {
       let activation = Promise.resolve()
       let disposed = false
       /** Serialize every mutation from call entry through activation scheduling. */
+      const mutationScope = new AsyncLocalStorage()
       const serialize = (task) => {
-        const run = tail.then(task, task)
+        if (mutationScope.getStore() === true) return task()
+        const run = tail.then(() => mutationScope.run(true, task), () => mutationScope.run(true, task))
         tail = run.catch(() => {})
         return run
       }
@@ -398,8 +415,9 @@ export function apply(ctx, rawConfig) {
         return activation
       }
 
-      const names = ['installBundle', 'removeBundle', 'setBundleEnabled', 'setPluginEnabled']
       const raw = manager[Symbol.for('cordis.original')] ?? manager
+      const names = ['installBundle', 'removeBundle', 'setBundleEnabled', 'setPluginEnabled', 'setVersionExemption', 'updateBundle']
+        .filter((name) => typeof raw[name] === 'function')
       const descriptors = Object.fromEntries(names.map((name) => [name, Object.getOwnPropertyDescriptor(raw, name)]))
       const previous = Object.fromEntries(names.map((name) => [name, raw[name]]))
       const wrappers = {}
@@ -451,10 +469,26 @@ export function apply(ctx, rawConfig) {
         await waitForActivation()
         return previous.setPluginEnabled.apply(raw, args)
       })
+      if (wrappers.setVersionExemption === undefined && typeof raw.setVersionExemption === 'function') {
+        wrappers.setVersionExemption = (...args) => serialize(async () => {
+          if (disposed) throw new Error('the safe plugin manager is disposed')
+          await waitForActivation()
+          return previous.setVersionExemption.apply(raw, args)
+        })
+      }
+      if (wrappers.updateBundle === undefined && typeof raw.updateBundle === 'function') {
+        wrappers.updateBundle = (...args) => serialize(async () => {
+          if (disposed) throw new Error('the safe plugin manager is disposed')
+          await waitForActivation()
+          return previous.updateBundle.apply(raw, args)
+        })
+      }
       raw.installBundle = wrappers.installBundle
       raw.removeBundle = wrappers.removeBundle
       raw.setBundleEnabled = wrappers.setBundleEnabled
       raw.setPluginEnabled = wrappers.setPluginEnabled
+      if (wrappers.setVersionExemption !== undefined) raw.setVersionExemption = wrappers.setVersionExemption
+      if (wrappers.updateBundle !== undefined) raw.updateBundle = wrappers.updateBundle
 
       return () => {
         disposed = true
