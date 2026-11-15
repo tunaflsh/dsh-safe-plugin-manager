@@ -2,7 +2,7 @@
   "name": "dsh-safe-plugin-manager",
   "version": "0.1.0",
   "private": true,
-  "description": "Agent tools and a pending panel for DSH plugin installs that need a restart: queue, stage, drop; local tarball or directory, npm, and GitHub sources.",
+  "description": "Agent tools and a pending panel for DSH plugin installs that need a restart: stage, verify, drop; local tarball or directory, npm, and GitHub sources.",
   "type": "module",
   "license": "MIT",
   "exports": {
