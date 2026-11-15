@@ -247,9 +247,9 @@ export function apply(ctx, rawConfig) {
       const installDefinition = {
         name: TOOL_INSTALL,
         description:
-          'Install a bundle like plugin_manager install_bundle, but defer activation until the next DSH start. Use it '
-          + 'when a plugin_manager install would crash the running host — providing a service other plugins inject '
-          + '(sandbox, filesystem, web, LLM, tools, session). Requires approval.',
+          'Install a bundle but defer activation until the next DSH start. Use it when a plugin_manager install '
+          + 'would crash the running host — providing a service other plugins inject (sandbox, filesystem, web, LLM, '
+          + 'tools, session). Requires approval.',
         parameters: {
           type: 'object',
           properties: {
