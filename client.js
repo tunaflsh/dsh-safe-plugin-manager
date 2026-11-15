@@ -3,7 +3,7 @@
  *
  * A "Pending installs" row in the left sidebar. Its icon carries a dot while
  * an install waits for a restart (red once verification fails), and its panel
- * offers Revert for each entry.
+ * offers Stage and Drop for queued entries.
  */
 
 window.__ModuleLoader__.load({
@@ -118,6 +118,17 @@ window.__ModuleLoader__.load({
         lineHeight: '18px',
         cursor: 'pointer',
       },
+      headRow: {
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '12px',
+      },
+      actions: {
+        display: 'flex',
+        flex: '0 0 auto',
+        gap: '6px',
+      },
       button: {
         flex: '0 0 auto',
         border: '1px solid var(--dsw-alias-border-l2)',
@@ -181,35 +192,51 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function QueueRow({ entry, onReverted }) {
-      const [busy, setBusy] = React.useState(false)
+    async function post(url, body) {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body ?? {}),
+      })
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null)
+        throw new Error(payload?.error ?? `${url} failed (${response.status})`)
+      }
+      return response.json().catch(() => null)
+    }
+
+    function QueueRow({ entry, onChanged }) {
+      const [busy, setBusy] = React.useState(null)
       const [error, setError] = React.useState(null)
-      const stale = entry.state === 'stale'
-      const revertNow = async () => {
-        setBusy(true)
+      const run = async (action, url) => {
+        setBusy(action)
         setError(null)
         try {
-          const response = await fetch(stale ? 'safe-install/drop' : 'safe-install/revert', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ id: entry.id }),
-          })
-          if (!response.ok) {
-            const body = await response.json().catch(() => null)
-            setError(body?.error ?? `${stale ? 'drop' : 'revert'} failed (${response.status})`)
-            return
-          }
-          onReverted?.()
+          await post(url, { id: entry.id })
+          onChanged?.()
         } catch (cause) {
           setError(String(cause?.message ?? cause))
         } finally {
-          setBusy(false)
+          setBusy(null)
         }
       }
       const problems = entry.verification?.problems ?? []
       const label = entry.name
         ? `${entry.name}${entry.version ? `@${entry.version}` : ''}`
         : entry.target ?? 'install'
+      const status =
+        entry.state === 'pending'
+          ? text('Queued — not written yet', '已排队 — 尚未写入')
+          : entry.state === 'restart-required'
+            ? text(
+                'Staged — restart DSH as soon as possible; the next recomposition may break DSH.',
+                '已暂存 — 请尽快重启 DSH；下次重组可能导致 DSH 崩溃。',
+              )
+            : entry.state === 'failed'
+              ? text('Verification failed', '校验失败')
+              : entry.state === 'stale'
+                ? text('Stale — installed version changed', '已过期 — 安装版本已变化')
+                : null
 
       return h(
         'li',
@@ -223,13 +250,7 @@ window.__ModuleLoader__.load({
             h('span', { style: styles.name, children: label }),
             entry.mode ? h('span', { style: styles.mode, children: entry.mode }) : null,
           ),
-          entry.state === 'failed'
-            ? h('div', { style: styles.meta, children: text('Verification failed', '校验失败') })
-            : entry.state === 'verified'
-              ? h('div', { style: styles.meta, children: text('Active — verified', '已生效') })
-              : entry.state === 'stale'
-                ? h('div', { style: styles.meta, children: text('Stale — installed version changed', '已过期 — 安装版本已变化') })
-                : null,
+          status ? h('div', { style: styles.meta, children: status }) : null,
           entry.reason ? h('div', { style: styles.meta, children: entry.reason }) : null,
           entry.actor?.session
             ? h(
@@ -244,44 +265,83 @@ window.__ModuleLoader__.load({
           error ? h('div', { style: styles.problems, children: error }) : null,
         ),
         h(
-          'button',
-          { type: 'button', style: styles.button, disabled: busy, onClick: revertNow },
-          stale ? text('Drop', '清理') : text('Revert', '还原'),
+          'div',
+          { style: styles.actions },
+          entry.state === 'pending'
+            ? h(
+                'button',
+                { type: 'button', style: styles.button, disabled: busy !== null, onClick: () => run('stage', 'safe-install/stage') },
+                busy === 'stage' ? text('Staging…', '暂存中…') : text('Stage', '暂存'),
+              )
+            : null,
+          entry.state === 'pending' || entry.state === 'failed' || entry.state === 'stale'
+            ? h(
+                'button',
+                { type: 'button', style: styles.button, disabled: busy !== null, onClick: () => run('drop', 'safe-install/drop') },
+                busy === 'drop' ? text('Dropping…', '丢弃中…') : text('Drop', '丢弃'),
+              )
+            : null,
         ),
       )
     }
 
     function Panel() {
       const [entries, reload] = useEntries(true)
-
-      if (entries.length === 0) {
-        return h('div', { style: styles.empty }, text('No pending installs.', '没有待安装项。'))
+      const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState(null)
+      const pending = entries.filter((entry) => entry.state === 'pending').length
+      const stageAll = async () => {
+        setBusy(true)
+        setError(null)
+        try {
+          await post('safe-install/stage-all')
+          reload()
+        } catch (cause) {
+          setError(String(cause?.message ?? cause))
+        } finally {
+          setBusy(false)
+        }
       }
 
       return h(
         'div',
         { style: styles.panel },
-        h('h2', { style: styles.head }, text('Pending installs', '待安装')),
+        h(
+          'div',
+          { style: styles.headRow },
+          h('h2', { style: styles.head, children: text('Pending installs', '待安装') }),
+          pending > 0
+            ? h(
+                'button',
+                { type: 'button', style: styles.button, disabled: busy, onClick: stageAll },
+                busy ? text('Staging…', '暂存中…') : text(`Stage all (${pending})`, `全部暂存（${pending}）`),
+              )
+            : null,
+        ),
         h(
           'p',
           { style: styles.subhead },
           text(
-            'These installs activate on the next host recomposition: a restart, or another plugin install/removal.',
-            '这些安装会在下次宿主重组时生效：重启，或安装/移除另一个插件。',
+            'Stage writes a queued install into the profile. Once staged, restart DSH as soon as possible: the next '
+              + 'recomposition could break DSH. Staged installs cannot be reverted.',
+            '暂存会把排队的安装写入 profile。写入后请尽快重启 DSH：下一次重组可能使 DSH 崩溃。已暂存的安装无法还原。',
           ),
         ),
-        h(
-          'ul',
-          { style: styles.list },
-          entries.map((entry) => h(QueueRow, { key: entry.id, entry, onReverted: reload })),
-        ),
+        error ? h('div', { style: styles.problems, children: error }) : null,
+        entries.length === 0
+          ? h('div', { style: styles.meta, children: text('No pending installs.', '没有待安装项。') })
+          : h(
+              'ul',
+              { style: styles.list },
+              entries.map((entry) => h(QueueRow, { key: entry.id, entry, onChanged: reload })),
+            ),
       )
     }
 
     return {
       inject: ['slots', 'uiWorkspace'],
       apply(ctx) {
-        /* The host pushes a change notice after every install, revert and
+        /* The host pushes a change notice after every stage, drop and
          * verification; refresh the shared queue when it arrives. */
         try {
           const events = new EventSource('safe-install/events')

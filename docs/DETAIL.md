@@ -1,12 +1,13 @@
 # Safe plugin manager
 
-Installs a DSH plugin bundle that needs a restart — and only that.
+Queues a DSH plugin install that needs a restart, and writes it only when the
+user asks.
 
-`plugin_manager` is the right tool for ordinary installs. This plugin exists for the
-case where live activation is the problem: a local build, an artifact you repacked,
-or a version swap where the running process must keep its current code. It stages
-the package and the manifest dependency, records what is pending, and leaves the
-new bundle unselected until DSH is down.
+`plugin_manager` is the right tool for ordinary installs. This plugin exists for
+the case where live activation is the problem: a local build, a repacked
+artifact, or a version swap where the running process must keep its current
+code. `safe_install` queues without touching the profile; the panel's **Stage**
+(or **Stage all**) writes it; DSH must then restart soon.
 
 ## Target forms
 
@@ -22,37 +23,41 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 
 ## What happens on a call
 
-1. `safe_install` asks for approval, then installs immediately: the package
-   manager runs, the dependency is saved, and a new bundle is appended to the
-   profile selection. Local artifacts are validated first.
-2. For an update, the previous spec and version are recorded.
-3. The entry waits as `restart-required` until the next start verifies it.
-4. **Revert** removes a new bundle again (selection, dependency, package) or
-   reinstalls the version an update replaced. The running host already has that
-   version, so a reverted update needs no restart; a local artifact is copied at
-   install time so the revert survives its deletion.
+1. `safe_install` asks for approval, validates the target, and queues it. The
+   profile is untouched: no dependency, no bundle row, no package files.
+2. The user stages it: **Stage** on the row, or **Stage all**. The Agent can do
+   the same with `safe_stage` / `safe_stage_all`.
+3. Staging writes the profile: pnpm runs, the dependency is saved, and a new
+   bundle row is appended for a new bundle. The entry becomes
+   `restart-required`.
+4. Restart DSH as soon as possible. A staged install is armed: the next
+   recomposition can load it, and a provider swap can break DSH.
+5. The next start verifies and commits it, or records a failure. A moved
+   installed version becomes `stale`; **Drop** removes the record.
 
 ## The sidebar entry
 
-- A **Pending installs** row in the left sidebar shows a dot while an entry is
-  `restart-required` or `failed` (red).
-- `restart-required` → "restart DSH to finish"; `failed` → the verification
-  problems; `stale` → the installed version changed, with **Drop** to remove the
-  record. A verified install is committed and leaves the queue, either at start
-  or live when HMR proves the running module matches the installed files.
-- Every entry has **Revert**, accepted only from this application's own origin;
-  the Agent has the same action as `safe_revert`.
+- A **Pending installs** row carries a dot while anything is pending, staged,
+  failed or stale.
+- `pending` → **Stage** and **Drop**; the header offers **Stage all (n)**.
+- `restart-required` → "Staged — restart DSH as soon as possible; the next
+  recomposition may break DSH." No buttons.
+- `failed` / `stale` → the reason and **Drop** (record only).
+- A verified install is committed and leaves the panel, either at start or live
+  when HMR proves the running module matches the installed files.
+
+Stage/Drop are accepted only from this application's own origin; the Agent has
+the same actions as `safe_stage`, `safe_stage_all` and `safe_drop`.
 
 ## Limits
 
-- Apply writes the profile: an update changes only the dependency, a new bundle
-  row may start loading through HMR, and the restart is still required for the
-  installed module generation.
+- Once staged, there is no revert. Use `plugin_manager` to remove or downgrade,
+  or repair the profile by hand.
+- A queued local artifact must still exist when staged.
 - Install scripts are skipped unless `runScripts: true`; some native packages do
   not work until their scripts run.
 - Verification runs after this plugin loads; a host that cannot start keeps the
-  applied entry and the dot for diagnosis.
-- Revert of an update reinstalls the previous version; revert of a new bundle
-  removes it. Updating a `link:` package is refused, and a revert refuses when
-  the dependency changed after the install.
-- The plugin does not restart DSH, edit session data, or manage registry versions.
+  staged entry and the dot for diagnosis.
+- Updating a `link:` package is refused.
+- The plugin does not restart DSH, edit session data, or manage registry
+  versions.
