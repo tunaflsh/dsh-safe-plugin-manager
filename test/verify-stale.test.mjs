@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { forget, profileFromDir, verify } from '../lib/installer.js'
+import { drop, profileFromDir, verify } from '../lib/installer.js'
 
 const NAME = 'dsh-stale-demo'
 
@@ -82,7 +82,7 @@ test('dropping a stale entry removes it and leaves the profile alone', async (t)
   await addInstalledPackage(dir, '2.0.0')
   await setQueue(profile, '1.0.0')
   await startupVerify(profile, [{ name: NAME, installed: true, enabled: true }])
-  const result = await forget(profile, {})
+  const result = await drop(profile, {})
   assert.equal(result.state, 'dropped')
   const queue = JSON.parse(await readFile(profile.paths.marker, 'utf8')).entries
   assert.equal(queue.length, 0)
@@ -92,5 +92,5 @@ test('a restart-required entry cannot be dropped', async (t) => {
   const { profile, dir } = await makeProfile(t)
   await addInstalledPackage(dir, '1.0.0')
   await setQueue(profile, '1.0.0')
-  await assert.rejects(() => forget(profile, { id: 'entry-stale' }), /only a stale entry/)
+  await assert.rejects(() => drop(profile, { id: 'entry-stale' }), /only a queued or stale entry/)
 })

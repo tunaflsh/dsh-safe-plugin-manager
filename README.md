@@ -1,27 +1,27 @@
 # dsh-safe-plugin-manager
 
-Two Agent tools (`safe_install`, `safe_cancel`) and a sidebar status row for DSH plugin installs that **need a restart** —
-a local tarball or package directory, an npm spec, or a Git source.
+Agent tools (`safe_install`, `safe_stage`, `safe_stage_all`, `safe_drop`) and a sidebar panel for DSH plugin installs
+that **need a restart** — a local tarball or package directory, an npm spec, or a Git source.
 
 `plugin_manager` remains the normal path. This plugin covers the case where the
 new code or a new bundle must not be relied on until DSH restarts.
 
 ## How it works
 
-1. `safe_install` validates the target and installs it immediately: the package
-   manager runs, the dependency is saved, and a new bundle is appended to the
-   profile selection.
-2. For an **update**, the install also records the previous spec and version of
-   the package.
-3. The entry waits as `restart-required`. The bundle activates at the next host
-   recomposition — a restart, or another plugin install/removal — and the next
-   start verifies it. The sidebar row carries a dot meanwhile. Installing the same package again
-   overwrites that entry instead of adding a second one.
-4. **Revert** undoes an entry at any time: a new bundle is removed again
-   (selection, dependency, package), and an update reinstalls the recorded
-   previous version. The running host never left the previous version, so a
-   reverted update needs no restart. A local artifact is copied into the queue
-   at install time, so a revert still works after the original file is gone.
+1. `safe_install` validates the target and **queues it**. Nothing in the
+   profile is written: no dependency, no bundle row, no package files.
+2. The user stages it from the panel — one row with **Stage**, or **Stage all**
+   for every queued entry. `safe_stage` / `safe_stage_all` do the same from the
+   Agent.
+3. Staging writes the profile: the package manager runs, the dependency is
+   saved, and a new bundle is appended to the selection. The entry becomes
+   `restart-required`.
+4. Restart DSH as soon as possible. A staged install is armed: the next host
+   recomposition can activate it, and for a provider (sandbox, filesystem, web,
+   LLM, tools, session) that can break DSH. There is no revert after staging.
+5. The next start verifies the entry: success commits it (removed from the
+   queue); failure stays visible for a manual fix. If the installed version
+   moved, the entry is `stale` and can be dropped.
 
 ## Target forms
 
@@ -55,23 +55,18 @@ live in.
 
 ## The sidebar entry
 
-A **Pending installs** row in the left sidebar carries a dot while an install
-waits for a restart (red once verification fails). Each entry shows its package,
-version, mode and reason, with a **Revert** button:
+A **Pending installs** row carries a dot while work is queued or staged.
 
-- `restart-required` — installed, waiting for the next start;
-- `failed` — the verification problems, in red;
-- `stale` — the installed version moved away from the queued one; its button is
-  **Drop** (removes the queue record, not the package).
+- `pending` — queued, nothing written; buttons **Stage** and **Drop**. The panel
+  header offers **Stage all**.
+- `restart-required` — staged; restart DSH as soon as possible. No buttons.
+- `failed` — the verification problems; **Drop** removes the record only.
+- `stale` — the installed version moved away from the queued one; **Drop**
+  removes the record only.
 
-A verified entry is committed and removed from the queue. A `restart-required`
-entry can also be committed live, but only when HMR confirms the running module
-matches the installed files. Undoing a committed install is a normal
-`plugin_manager` uninstall or downgrade, not a revert. The same drop
-is available to the Agent as `safe_drop`.
-
-Revert is accepted only from this application's own origin (loopback + `Origin`
-host equals `Host`); the same action is the `safe_revert` tool.
+Stage/Drop are accepted only from this application's own origin (loopback +
+`Origin` host equals `Host`); the same actions are the `safe_stage`,
+`safe_stage_all` and `safe_drop` tools.
 
 ## Install this plugin
 
@@ -85,16 +80,16 @@ Restart DSH and refresh the page for the sidebar row.
 
 ## Limits
 
-- A revert of a new bundle removes it; a revert of an update reinstalls the
-  previous version from the registry or from the artifact copy in the queue.
+- **No revert.** Once staged, the only way back is `plugin_manager` removal or a
+  downgrade, or fixing the profile by hand.
+- Drop only discards a queued or stale record; it never changes the profile.
 - Updating a package installed as `link:` is refused; update the checkout or
   reinstall it as a `file:` artifact first.
-- A repacked artifact with an unchanged version and path is re-installed (`--force`),
-  so a same-version rebuild is picked up; ordinary updates skip the force.
-- A revert refuses when something else changed that dependency since the
-  install, and a failed revert restores the profile files it captured.
-- Artifact copies live only while an entry is revertible: removed on revert, and
-  swept at startup for entries that left the queue.
+- A repacked artifact with an unchanged version and path is re-installed
+  (`--force`), so a same-version rebuild is picked up; ordinary updates skip the
+  force.
+- A queued install is validated when queued, but its local artifact must still
+  exist when staged.
 - Install scripts are skipped unless `runScripts: true`.
 - No registry version listing, no enable/disable — use `plugin_manager`.
 - It does not restart DSH or write session data.
