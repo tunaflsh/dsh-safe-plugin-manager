@@ -38,7 +38,8 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
   `restart-required` or `failed` (red).
 - `restart-required` → "restart DSH to finish"; `failed` → the verification
   problems; `stale` → the installed version changed, with **Drop** to remove the
-  record. A verified install is committed and leaves the queue.
+  record. A verified install is committed and leaves the queue, either at start
+  or live when HMR proves the running module matches the installed files.
 - Every entry has **Revert**, accepted only from this application's own origin;
   the Agent has the same action as `safe_revert`.
 
