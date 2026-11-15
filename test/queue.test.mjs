@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { drop, profileFromDir, stage } from '../lib/installer.js'
+import { drop, profileFromDir, stage, verify } from '../lib/installer.js'
 
 async function makeProfile(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-queue-'))
@@ -76,4 +76,20 @@ test('a staged entry cannot be dropped', async (t) => {
     }),
   )
   await assert.rejects(() => drop(profile, { id: 'entry-staged' }), /only a queued, failed or stale entry/)
+})
+
+test('a queued (unstaged) entry survives a start verification pass', async (t) => {
+  const { profile } = await makeProfile(t)
+  const bundle = await makeBundle(t)
+  const queued = await stage(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  const { results } = await verify(profile, {
+    bundles: [],
+    startedBundles: [],
+    since: Date.now() + 1000,
+  })
+  assert.equal(results.length, 0)
+  const store = JSON.parse(await readFile(profile.paths.marker, 'utf8')).entries
+  assert.equal(store.length, 1)
+  assert.equal(store[0].id, queued.id)
+  assert.equal(store[0].state, 'pending')
 })

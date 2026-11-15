@@ -25,8 +25,9 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 
 1. `safe_install` asks for approval, validates the target, and queues it. The
    profile is untouched: no dependency, no bundle row, no package files.
-2. The user stages it: **Stage** on the row, or **Stage all**. The Agent can do
-   the same with `safe_stage` / `safe_stage_all`.
+2. The user stages it: **Stage** on the row, or **Stage all**. Staging is a
+   panel action; the Agent cannot write the profile. Queued entries persist
+   across restarts until staged or dropped.
 3. Staging writes the profile: pnpm runs, the dependency is saved, and a new
    bundle row is appended for a new bundle. The entry becomes
    `restart-required`.
@@ -46,8 +47,8 @@ Same `target` grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 - A verified install is committed and leaves the panel, either at start or live
   when HMR proves the running module matches the installed files.
 
-Stage/Drop are accepted only from this application's own origin; the Agent has
-the same actions as `safe_stage`, `safe_stage_all` and `safe_drop`.
+Stage/Drop are accepted only from this application's own origin. The Agent's
+only queue actions are `safe_install` and `safe_drop`.
 
 ## Limits
 

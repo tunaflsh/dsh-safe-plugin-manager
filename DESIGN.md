@@ -9,8 +9,8 @@ Status: implemented, 2026-11-14. Companion to
 An additional install path for plugins whose activation needs a restart — a
 local build, a repacked artifact, or a version swap. It is not a replacement for
 `plugin_manager`: registry browsing, version listing, build-script approval,
-enable/disable and removal stay there. This plugin adds four Agent tools
-(`safe_install`, `safe_stage`, `safe_stage_all`, `safe_drop`) and one sidebar row. There is no CLI.
+enable/disable and removal stay there. This plugin adds two Agent tools
+(`safe_install`, `safe_drop`) and one sidebar row. Staging is a user action in the panel; there is no CLI.
 
 ## Writes: queue now, stage on request
 
@@ -40,7 +40,7 @@ safe_install
   ├─ approval
   ├─ parse target, allowlist, validate local artifacts
   └─ entry pending + journal         (profile untouched)
-panel Stage / Stage all  (or safe_stage / safe_stage_all)
+panel Stage / Stage all  (user action; no Agent tool)
   ├─ approval
   ├─ profile lock, snapshot, pnpm add, save the dependency
   ├─ append the bundle row for a new bundle

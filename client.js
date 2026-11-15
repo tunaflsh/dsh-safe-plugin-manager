@@ -228,10 +228,7 @@ window.__ModuleLoader__.load({
         entry.state === 'pending'
           ? text('Queued — not written yet', '已排队 — 尚未写入')
           : entry.state === 'restart-required'
-            ? text(
-                'Staged — restart DSH as soon as possible; the next recomposition may break DSH.',
-                '已暂存 — 请尽快重启 DSH；下次重组可能导致 DSH 崩溃。',
-              )
+            ? text('Staged', '已暂存')
             : entry.state === 'failed'
               ? text('Verification failed', '校验失败')
               : entry.state === 'stale'
@@ -322,9 +319,11 @@ window.__ModuleLoader__.load({
           'p',
           { style: styles.subhead },
           text(
-            'Stage writes a queued install into the profile. Once staged, restart DSH as soon as possible: the next '
-              + 'recomposition could break DSH. Staged installs cannot be reverted.',
-            '暂存会把排队的安装写入 profile。写入后请尽快重启 DSH：下一次重组可能使 DSH 崩溃。已暂存的安装无法还原。',
+            'Queued installs are kept across restarts until you Stage or Drop one. Stage writes the profile; after '
+              + 'that, restart DSH as soon as possible — any recomposition can break DSH. Staged installs cannot be '
+              + 'reverted.',
+            '排队的安装会跨重启保留，直到你暂存或丢弃。暂存会写入 profile；之后请尽快重启 DSH——任何重组都可能使 '
+              + 'DSH 崩溃。已暂存的安装无法还原。',
           ),
         ),
         error ? h('div', { style: styles.problems, children: error }) : null,
