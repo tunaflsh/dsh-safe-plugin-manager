@@ -348,11 +348,11 @@ window.__ModuleLoader__.load({
           'p',
           { style: styles.subhead },
           text(
-            'Queued installs are kept across restarts until you Stage or Drop one. Stage writes the profile; after '
-              + 'that, restart DSH as soon as possible — any recomposition can break DSH. Staged installs cannot be '
-              + 'reverted.',
-            '排队的安装会跨重启保留，直到你暂存或丢弃。暂存会写入 profile；之后请尽快重启 DSH——任何重组都可能使 '
-              + 'DSH 崩溃。已暂存的安装无法还原。',
+            'safe_install stages immediately and writes the profile. Queued rows left by older versions can still '
+              + 'be staged or dropped here. Restart DSH as soon as possible — any recomposition can break DSH. '
+              + 'Staged installs cannot be reverted.',
+            'safe_install 会立即暂存并写入 profile。旧版本遗留的排队项仍可在这里暂存或丢弃。请尽快重启 DSH——任何重组'
+              + '都可能使 DSH 崩溃。已暂存的安装无法还原。',
           ),
         ),
         error ? h('div', { style: styles.problems, children: error }) : null,
