@@ -60,7 +60,8 @@ waits for a restart (red once verification fails). Each entry shows its package,
 version, mode and reason, with a **Revert** button:
 
 - `restart-required` — installed, waiting for the next start;
-- `failed` — the verification problems, in red.
+- `failed` — the verification problems, in red;
+- `stale` — the installed version moved away from the queued one.
 
 A verified entry is committed and removed from the queue. Undoing it after that
 is a normal `plugin_manager` uninstall or downgrade, not a revert.
