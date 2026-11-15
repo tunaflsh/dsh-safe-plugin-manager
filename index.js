@@ -116,8 +116,19 @@ function readBody(request, limit = 16 * 1024) {
   })
 }
 
+/** Resolve a title for a session the host still has in memory. */
+function sessionTitleOf(ctx, id) {
+  if (typeof id !== 'string' || id === '') return undefined
+  try {
+    const session = ctx.get?.('sessions')?.get?.(id)
+    return session === undefined ? undefined : ctx.get?.('sessionTitle')?.get?.(session)?.title
+  } catch {
+    return undefined
+  }
+}
+
 /** The panel only needs the summary, not backups or journal. */
-function cardStatus(snapshot) {
+function cardStatus(snapshot, ctx) {
   return {
     entries: (snapshot.entries ?? []).map((entry) => ({
       id: entry.id,
@@ -130,6 +141,7 @@ function cardStatus(snapshot) {
       updatedAt: entry.updatedAt,
       reason: entry.reason ?? '',
       actor: entry.actor ?? null,
+      sessionTitle: sessionTitleOf(ctx, entry.actor?.session) ?? entry.actor?.sessionTitle,
       verification: entry.verification ?? null,
     })),
   }
@@ -177,7 +189,7 @@ export function apply(ctx, rawConfig) {
             if (request.method !== 'GET') return sendJson(response, 405, { ok: false, error: 'method not allowed' })
             if (!isLoopback(request)) return sendJson(response, 403, { ok: false, error: 'loopback only' })
             try {
-              sendJson(response, 200, { ok: true, ...cardStatus(await status(profile)) })
+              sendJson(response, 200, { ok: true, ...cardStatus(await status(profile), ctx) })
             } catch (error) {
               sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
             }

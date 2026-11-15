@@ -104,7 +104,8 @@ removed outside the installer is recorded as dropped.
   Every entry has **Revert**.
 - The status feed is read-only; revert is a same-origin POST (loopback +
   `Origin` host equals `Host`), and the same action is `safe_revert`. The
-  session link opens the session that ran the install.
+  session link shows the live title from `ctx.sessions`/`ctx.sessionTitle`, falling
+  back to the title captured at install, then to the short id.
 
 Not built: a diff preview and a journal view.
 
