@@ -116,28 +116,43 @@ window.__ModuleLoader__.load({
           : state === 'error'
             ? 'var(--dsw-alias-state-error-primary)'
             : null
-      /* The dot lives inside the 16px viewBox: a positioned overlay outside the
-       * icon is clipped by the row. */
       return h(
-        'svg',
-        { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-        h('rect', {
-          x: 2.8,
-          y: 4.6,
-          width: 10.4,
-          height: 8.6,
-          rx: 1.6,
-          stroke: 'currentColor',
-          strokeWidth: 1.4,
-        }),
-        h('path', {
-          d: 'M8 1.4v5.4m-2.2-2.2L8 6.8l2.2-2.2',
-          stroke: 'currentColor',
-          strokeWidth: 1.4,
-          strokeLinecap: 'round',
-          strokeLinejoin: 'round',
-        }),
-        color ? h('circle', { cx: 13.1, cy: 2.9, r: 2.5, fill: color }) : null,
+        'span',
+        { style: { position: 'relative', display: 'inline-flex', lineHeight: 0 } },
+        h(
+          'svg',
+          { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+          h('rect', {
+            x: 2.8,
+            y: 4.6,
+            width: 10.4,
+            height: 8.6,
+            rx: 1.6,
+            stroke: 'currentColor',
+            strokeWidth: 1.4,
+          }),
+          h('path', {
+            d: 'M8 1.4v5.4m-2.2-2.2L8 6.8l2.2-2.2',
+            stroke: 'currentColor',
+            strokeWidth: 1.4,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+          }),
+        ),
+        color
+          ? h('span', {
+              style: {
+                position: 'absolute',
+                top: '-1px',
+                right: '-2px',
+                width: '6px',
+                height: '6px',
+                borderRadius: '50%',
+                background: color,
+              },
+              'aria-label': text('Restart pending', '待重启'),
+            })
+          : null,
       )
     }
 
