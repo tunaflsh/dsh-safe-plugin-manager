@@ -91,8 +91,12 @@ function isLoopback(request) {
 
 function isSameOrigin(request) {
   const origin = request.headers.origin
+  /* A browser sends Origin on a cross-site POST — and, in some Electron
+   * renderers, omits it for a same-origin one. Absence therefore cannot be
+   * treated as cross-site; the loopback restriction still fences the route. */
+  if (origin === undefined || origin === '') return true
   const host = request.headers.host
-  if (typeof origin !== 'string' || origin === '' || typeof host !== 'string' || host === '') return false
+  if (typeof host !== 'string' || host === '') return false
   try {
     return new URL(origin).host === host
   } catch {

@@ -183,17 +183,24 @@ window.__ModuleLoader__.load({
 
     function QueueRow({ entry, onReverted }) {
       const [busy, setBusy] = React.useState(false)
+      const [error, setError] = React.useState(null)
       const revertNow = async () => {
         setBusy(true)
+        setError(null)
         try {
-          await fetch('safe-install/revert', {
+          const response = await fetch('safe-install/revert', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ id: entry.id }),
           })
+          if (!response.ok) {
+            const body = await response.json().catch(() => null)
+            setError(body?.error ?? `revert failed (${response.status})`)
+            return
+          }
           onReverted?.()
-        } catch {
-          /* the poll shows the truth */
+        } catch (cause) {
+          setError(String(cause?.message ?? cause))
         } finally {
           setBusy(false)
         }
@@ -231,6 +238,7 @@ window.__ModuleLoader__.load({
           entry.state === 'failed' && problems.length > 0
             ? h('div', { style: styles.problems, children: problems.map((problem) => problem.message).join('; ') })
             : null,
+          error ? h('div', { style: styles.problems, children: error }) : null,
         ),
         h(
           'button',
