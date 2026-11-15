@@ -38,97 +38,93 @@ recomposition at all. This is the price of "plugin only, no CLI".
 ## Flow
 
 ```
-tool call
-  ├─ approval (allowed-once, or danger-full-access session)
-  ├─ classify + allowlist + validate target
-  ├─ snapshot profile files and the installed package
-  ├─ pnpm add (dependency-only; scripts off by default)
-  ├─ inspect the installed package (bundle patch, exports, workspace/link specs)
-  ├─ if the bundle is new: append it to dsh.profile.bundles
-  ├─ marker restart-required + journal
-  └─ return "restart to finish"
+safe_install
+  ├─ approval
+  ├─ parse target, allowlist, validate local artifacts
+  └─ queue entry (pending) + journal; profile untouched
+pending entry persists across restarts
+safe_apply / panel Apply
+  ├─ approval
+  ├─ profile lock + capture profile files (transient backup)
+  ├─ for each pending entry: pnpm add, inspect, append a new bundle row
+  ├─ entry applied + journal
+  └─ failure: restore the captured files; entries stay pending
+safe_drop / panel Drop
+  └─ pending only: remove the entry; nothing was installed
 next start
-  ├─ plugin loads
-  ├─ startup verification: installed version, bundle state, started bundles
-  └─ marker verified | failed
-card
-  └─ shows while restart-required; cancel (tool) restores the snapshot
+  ├─ startup verification for entries applied before this process
+  └─ verified | failed
 ```
 
 ## State machine
 
 ```
-install ──→ restart-required ──(next start, checks pass)──→ verified
-                     │
-                     ├──(checks fail)──→ failed   (re-checked next start)
-                     └──(tool: cancel)──→ cancelled
+pending ──(apply)──→ applied ──(next start)──→ verified | failed
+   └──(drop)──→ dropped
+
+applied and failed entries cannot be dropped; pending entries survive restarts.
 ```
 
-`verify()` walks every entry that was pending before this process started and
-never mutates the composition. Per entry it reads the installed version and
-files, the manager's `installed/enabled/error` fields, and membership in
-`profileContext.startedBundles`.
+`verify()` never mutates the composition. Per applied entry it reads the
+installed version and files, the manager's `installed/enabled/error` fields, and
+membership in `profileContext.startedBundles`.
 
-A marker created **after** this host process started belongs to the next start;
-the startup verification skips it. Without that guard, a live install that
-reloads the plugin would verify against a process that never started the new
-bundle and wrongly mark it failed.
+Entries applied **after** this host process started belong to the next start;
+verification skips them. Without that guard, an apply that reloads the plugin
+would be judged by a process that never started the new bundle.
 
 ## Data layout
 
 ```
 <profile>/.safe-install/
-  pending.json       entries: state, package, target, actor, backup, attempts
-  journal.jsonl      append-only: install / cancel / verify / refusals
-  backups/<id>/      package.json, pnpm-lock.yaml, pnpm-workspace.yaml,
-                     cordis.patch.yml, installed/ (the replaced package tree)
+  pending.json       entries: state (pending|applied|verified|failed|dropped),
+                     target, package, actor, reason, attempts
+  journal.jsonl      append-only: stage / apply / drop / verify / refusals
+  apply-backups/<n>/ transient profile files captured for one apply batch
 <profile>/package.json.lock    same writer lock the Harness manager takes
 ```
 
-Several installs can queue up; each entry keeps its own backup. A second
-install of the same package is refused until the first is verified or rolled back.
+No long-lived package backups: dropping only happens before anything is
+installed, so there is nothing to restore.
 
 ## Safety properties
 
-- **Approval first**: `ctx.approval.request` must return `allowed-once`; with no
-  approval channel only a `danger-full-access` session proceeds.
-- **Allowlist**: local sources resolve under `config.allowedRoots` (default
-  `$HOME`; the deployment should narrow it).
-- **Atomic writes**: marker, manifest and backups use temp-file + rename; the
-  manifest lock is `<profile>/package.json.lock`, the same sibling the manager's
-  `withFileLock` uses.
-- **Failure restores**: a pnpm failure or an unusable package restores the
-  snapshot before returning.
+- **Approval first**: every tool and panel action goes through
+  `ctx.approval.request`; with no approval channel only a `danger-full-access`
+  session proceeds.
+- **Staging is inert**: `safe_install` validates and queues; it writes nothing
+  the host reads.
+- **Apply is the only writer**: one lock, profile files captured first and
+  restored on any failure in the batch.
+- **Applied is immutable**: no drop after apply; only the next start verifies.
+- **Allowlist**: local sources resolve under `config.allowedRoots`.
 - **No session writes**, no patch edits, no registry management.
 
 ## UI
 
-Shipped in this cut:
+- A **Pending installs** row in the left sidebar (`sidebar.panellist`) whose
+  icon carries a dot while the queue has work (red on verification failure).
+- The panel (`main`, key = the row id) lists entries: pending → **Apply** /
+  **Drop**; applied → "restart to finish"; failed → the problem list.
+- The status feed is read-only; apply and drop are same-origin POSTs (loopback +
+  `Origin` host equals `Host`), and the same actions exist as the `safe_apply`
+  and `safe_drop` tools. The session link opens the session that queued an
+  entry.
 
-- A **Restart queue** row in the left sidebar (`sidebar.panellist`) whose icon
-  carries a yellow dot only while an install is `restart-required`, and a panel
-  (`main`, key = the row id) listing the queued packages.
-- The row reads one read-only status route; the panel's Cancel posts to a
-  same-origin, loopback-only route (`Origin` host must equal `Host`). The same
-  cancel is the `safe_cancel` tool. The host reads the marker, never
-  the session log.
-
-Not yet built, in the order they would pay off: a plan diff in the card, a
-verification-failed state with the problem list, a journal view, and an
-"activate on next quit" helper if a future host exposes a quit hook. The current
-cut deliberately stops at two tools, one sidebar row, and its small HTTP surface.
+Not built: a diff preview, a journal view, and a quit/relaunch hook (the shell
+exposes none).
 
 ## Test plan and what was run
 
 - Unit: target parsing, manifest problems,
   update-vs-new mode (`npm test`).
-- Temp-profile drill with the real package manager: new bundle appends the row
-  and leaves the rest untouched; update leaves the selection unchanged; cancel
-  restores the dependency spec and the installed directory.
-- Real-instance drill (`DSH_HOME=/tmp/...`, `dsh spi --port 0`): tool staged a
-  fixture bundle, the card route returned `restart-required`, a restart produced
-  `verified` with no problems, and `safe_cancel` restored the
-  profile and removed the fixture.
+- Temp-profile drill with the real package manager: stage leaves the profile
+  untouched; dropping a pending entry removes it; apply writes the dependency
+  and appends the bundle row; dropping an applied entry is refused.
+- Real-instance drill (`DSH_HOME=/tmp/...`, `dsh spi --port 0`): earlier cut
+  staged a fixture, the route returned its state, a restart produced `verified`
+  with no problems, and the queue action removed the fixture. The stage/apply
+  split was verified in the temp-profile drill above.
 - pnpm runs as a child of the Host, not of the agent sandbox, so it uses the
   normal runtime directory. The drill that was started from a sandboxed shell
   exported a writable `XDG_RUNTIME_DIR` for the test process only; the plugin

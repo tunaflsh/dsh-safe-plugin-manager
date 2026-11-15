@@ -1,18 +1,17 @@
 /**
  * dsh-safe-plugin-manager — host half.
  *
- * One Agent tool, `install_restart_plugin`, for installs that must finish on a
- * restart, plus the host route the pending card reads. The package is written
- * dependency-only first (HMR does not recompose for that), then a new bundle is
- * appended to the selection. The marker keeps the "restart required" state
- * visible until the next start verifies it.
+ * Stage installs now, apply them when the user decides, drop what has not been
+ * applied. The panel reads the queue over a read-only route; apply and drop are
+ * Agent tools and same-origin routes.
  *
  * @module dsh-safe-plugin-manager
  */
 
 import {
+  apply as applyInstalls,
+  drop,
   profileFromDir,
-  cancel,
   stage,
   status,
   verify,
@@ -21,9 +20,11 @@ import {
 export const name = 'dsh-safe-plugin-manager'
 
 const TOOL_INSTALL = 'safe_install'
-const TOOL_CANCEL = 'safe_cancel'
+const TOOL_APPLY = 'safe_apply'
+const TOOL_DROP = 'safe_drop'
 const ROUTE_STATUS = '/safe-install/status'
-const ROUTE_CANCEL = '/safe-install/cancel'
+const ROUTE_APPLY = '/safe-install/apply'
+const ROUTE_DROP = '/safe-install/drop'
 
 /** @param {Record<string, any> | undefined} raw */
 function normalizeConfig(raw) {
@@ -37,9 +38,9 @@ function normalizeConfig(raw) {
 }
 
 /**
- * Approve an install before anything runs. A grant is `'allowed-once'` (the
- * only outcome that permits execution); without an approval channel the call
- * is refused unless the session already runs with danger-full-access.
+ * Approve an action before it runs. A grant is `'allowed-once'` (the only
+ * outcome that permits execution); without an approval channel the call is
+ * refused unless the session already runs with danger-full-access.
  */
 async function requireApproval(ctx, exec, toolName, reason, config) {
   if (!config.requireApproval) return
@@ -62,25 +63,29 @@ async function requireApproval(ctx, exec, toolName, reason, config) {
   }
   const mode = ctx.get?.('sandboxPolicy')?.resolve?.(exec.agent ? { session: exec.agent.session } : {})?.mode
   if (mode !== 'danger-full-access') {
-    throw new Error('no approval channel is composed; refusing to install host code')
+    throw new Error('no approval channel is composed; refusing to change host code')
   }
 }
 
-/** @param {Record<string, any>} value */
 function renderInstall(value) {
-  const lines = [
-    `Installed ${value.package.name}@${value.package.version} (${value.mode === 'new' ? 'new bundle' : 'update'}).`,
-    value.nextStep,
-  ]
-  if (value.output) lines.push(`\n${value.output}`)
-  return lines.join('\n')
+  const target = value.package?.name
+    ? `${value.package.name}${value.package.version ? `@${value.package.version}` : ''}`
+    : value.target
+  return `Queued ${target}. Apply it from the Pending installs panel when you are ready; until then it can be dropped.`
 }
 
-function renderCancel(value) {
-  const lines = [`Cancelled ${value.id ?? 'the install'}.`]
-  if (value.warning) lines.push(value.warning)
-  if (value.nextStep) lines.push(value.nextStep)
-  return lines.join('\n')
+function renderApply(value) {
+  const list = (value.applied ?? []).map(
+    (item) => `${item.package.name}@${item.package.version}${item.selectionAdded ? ' (new bundle)' : ''}`,
+  )
+  return [
+    value.applied.length === 1 ? `Applied ${list[0]}.` : `Applied ${value.applied.length} installs: ${list.join(', ')}.`,
+    value.nextStep,
+  ].join('\n')
+}
+
+function renderDrop(value) {
+  return `Dropped ${value.id}. Nothing was installed.`
 }
 
 function sendJson(response, statusCode, value) {
@@ -96,12 +101,6 @@ function isLoopback(request) {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
 }
 
-/**
- * A state-changing request must come from the application's own page: the
- * Origin host has to equal the Host the request was sent to. This blocks a
- * cross-site page from cancelling an install; a local process already has the
- * user's file access, so it is not the boundary.
- */
 function isSameOrigin(request) {
   const origin = request.headers.origin
   const host = request.headers.host
@@ -133,22 +132,50 @@ function readBody(request, limit = 16 * 1024) {
 
 /** The panel only needs the summary, not backups or journal. */
 function cardStatus(snapshot) {
-  const keep = ['restart-required', 'failed']
   return {
-    entries: (snapshot.entries ?? [])
-      .filter((entry) => keep.includes(entry.state))
-      .map((entry) => ({
-        id: entry.id,
-        state: entry.state,
-        name: entry.package?.name,
-        version: entry.package?.version,
-        mode: entry.mode,
-        selectionAdded: entry.selectionAdded === true,
-        updatedAt: entry.updatedAt,
-        reason: entry.reason ?? '',
-        actor: entry.actor ?? null,
-        verification: entry.verification ?? null,
-      })),
+    entries: (snapshot.entries ?? []).map((entry) => ({
+      id: entry.id,
+      state: entry.state,
+      name: entry.package?.name,
+      version: entry.package?.version,
+      mode: entry.mode,
+      selectionAdded: entry.selectionAdded === true,
+      target: entry.target?.spec,
+      updatedAt: entry.updatedAt,
+      reason: entry.reason ?? '',
+      actor: entry.actor ?? null,
+      verification: entry.verification ?? null,
+    })),
+  }
+}
+
+/** One POST handler shared by the two same-origin mutation routes. */
+function mutationRoute(pathname, action, profile) {
+  return {
+    kind: 'exact',
+    method: 'POST',
+    path: pathname,
+    handler: async (request, response) => {
+      if (request.method !== 'POST') return sendJson(response, 405, { ok: false, error: 'method not allowed' })
+      if (!isLoopback(request) || !isSameOrigin(request)) {
+        return sendJson(response, 403, { ok: false, error: 'loopback same-origin only' })
+      }
+      let body = {}
+      try {
+        const raw = await readBody(request)
+        if (raw.trim() !== '') body = JSON.parse(raw)
+      } catch (error) {
+        return sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
+      }
+      try {
+        const result = await action(profile, {
+          id: typeof body?.id === 'string' && body.id !== '' ? body.id : undefined,
+        })
+        sendJson(response, 200, { ok: true, result })
+      } catch (error) {
+        sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
+      }
+    },
   }
 }
 
@@ -159,11 +186,10 @@ export function apply(ctx, rawConfig) {
 
   const profile = profileFromDir(pc.dir, { name: pc.name, patchPath: pc.patchPath })
   profile.packageManager = pc.packageManager
-  /* Installs recorded before this value belong to this start; later ones wait
-   * for the next one. */
+  /* Entries applied before this value belong to this start; later ones wait. */
   const processStartedAt = Date.now() - Math.round(process.uptime() * 1000)
 
-  /* Verify a pending install once the composition has settled. */
+  /* Verify applied entries once the composition has settled. */
   ctx.inject(['pluginManager'], (managerCtx) => {
     managerCtx.effect(() => {
       const timer = setTimeout(async () => {
@@ -183,37 +209,10 @@ export function apply(ctx, rawConfig) {
     }, 'dsh-safe-plugin-manager: startup verification')
   })
 
-  /* Read-only data for the sidebar row. The only mutating action is the Agent
-   * tool; nothing that changes the profile is exposed over HTTP. */
+  /* The panel's read feed and the two same-origin actions. */
   ctx.inject(['webServer'], (webCtx) => {
     webCtx.effect(() => {
       const routes = [
-        {
-          kind: 'exact',
-          method: 'POST',
-          path: ROUTE_CANCEL,
-          handler: async (request, response) => {
-            if (request.method !== 'POST') return sendJson(response, 405, { ok: false, error: 'method not allowed' })
-            if (!isLoopback(request) || !isSameOrigin(request)) {
-              return sendJson(response, 403, { ok: false, error: 'loopback same-origin only' })
-            }
-            let body = {}
-            try {
-              const raw = await readBody(request)
-              if (raw.trim() !== '') body = JSON.parse(raw)
-            } catch (error) {
-              return sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
-            }
-            try {
-              const result = await cancel(profile, {
-                id: typeof body?.id === 'string' && body.id !== '' ? body.id : undefined,
-              })
-              sendJson(response, 200, { ok: true, result })
-            } catch (error) {
-              sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
-            }
-          },
-        },
         {
           kind: 'exact',
           method: 'GET',
@@ -228,6 +227,12 @@ export function apply(ctx, rawConfig) {
             }
           },
         },
+        mutationRoute(ROUTE_APPLY, (target, selection) => applyInstalls(target, selection, {
+          runScripts: config.runScripts,
+          timeoutMs: config.installTimeoutMs,
+          actor: { tool: TOOL_APPLY, source: 'panel' },
+        }), profile),
+        mutationRoute(ROUTE_DROP, (target, selection) => drop(target, selection), profile),
       ]
       const disposers = routes.map((route) => webCtx.webServer.register(route))
       return () => {
@@ -247,9 +252,10 @@ export function apply(ctx, rawConfig) {
       const installDefinition = {
         name: TOOL_INSTALL,
         description:
-          'Install a bundle but defer activation until the next DSH start. Use it when a plugin_manager install '
-          + 'would crash the running host — providing a service other plugins inject (sandbox, filesystem, web, LLM, '
-          + 'tools, session). Requires approval.',
+          'Queue a bundle install without touching the profile. Apply it from the Pending installs panel when '
+          + 'ready; until then it can be dropped. Use it when a plugin_manager install would crash the running host '
+          + '— providing a service other plugins inject (sandbox, filesystem, web, LLM, tools, session). Requires '
+          + 'approval.',
         parameters: {
           type: 'object',
           properties: {
@@ -272,64 +278,98 @@ export function apply(ctx, rawConfig) {
               ok: { type: 'boolean' },
               id: { type: 'string' },
               state: { type: 'string' },
-              restartRequired: { type: 'boolean' },
-              mode: { type: 'string' },
-              selectionAdded: { type: 'boolean' },
+              target: { type: 'string' },
               package: { type: 'object' },
               nextStep: { type: 'string' },
-              output: { type: 'string' },
             },
             required: ['ok'],
           },
           render: (_args, value) => [{ type: 'text', text: renderInstall(value) }],
         },
-        timeoutMs: 300_000,
+        timeoutMs: 60_000,
         isConcurrencySafe: () => false,
         async execute(args, exec) {
           try {
-            const input = {
-              target: args?.target,
-              reason: typeof args?.reason === 'string' ? args.reason : '',
-            }
-            if (typeof input.target !== 'string' || input.target === '') throw new Error('install needs a target')
             await requireApproval(
               ctx,
               exec,
               TOOL_INSTALL,
-              `${TOOL_INSTALL} ${input.target} (profile ${profile.dir})`,
+              `${TOOL_INSTALL} ${args?.target} (profile ${profile.dir})`,
               config,
             )
             exec.signal?.throwIfAborted?.()
-
-            const staged = await stage(profile, input, {
-              ...config,
-              timeoutMs: config.installTimeoutMs,
-              signal: exec.signal,
-              actor: {
-                tool: TOOL_INSTALL,
-                session: exec.agent?.session?.id,
-                agent: exec.agent?.id,
+            const result = await stage(
+              profile,
+              { target: args?.target, reason: typeof args?.reason === 'string' ? args.reason : '' },
+              {
+                allowedRoots: config.allowedRoots,
+                actor: { tool: TOOL_INSTALL, session: exec.agent?.session?.id, agent: exec.agent?.id },
               },
-            })
-            return { ok: true, ...staged }
+            )
+            return { ok: true, ...result }
           } catch (error) {
             throw new Error(String(error?.message ?? error))
           }
         },
       }
 
-      const cancelDefinition = {
-        name: TOOL_CANCEL,
+      const applyDefinition = {
+        name: TOOL_APPLY,
         description:
-          'Cancel one install queued by safe_install: restore the exact files, package directory and bundle '
-          + 'selection captured before it. Requires approval.',
+          'Apply queued installs: install their packages, add the dependencies and bundle rows, then ask the user '
+          + 'to restart DSH. Applied installs can no longer be dropped. Requires approval.',
         parameters: {
           type: 'object',
           properties: {
-            id: {
-              type: 'string',
-              description: 'Queue entry id; the newest entry when omitted.',
+            id: { type: 'string', description: 'Queue entry id; every pending entry when omitted.' },
+          },
+          required: [],
+          additionalProperties: false,
+        },
+        output: {
+          schema: {
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              applied: { type: 'array', items: { type: 'object' } },
+              nextStep: { type: 'string' },
             },
+            required: ['ok'],
+          },
+          render: (_args, value) => [{ type: 'text', text: renderApply(value) }],
+        },
+        timeoutMs: 300_000,
+        isConcurrencySafe: () => false,
+        async execute(args, exec) {
+          try {
+            await requireApproval(ctx, exec, TOOL_APPLY, `${TOOL_APPLY} (profile ${profile.dir})`, config)
+            exec.signal?.throwIfAborted?.()
+            const result = await applyInstalls(
+              profile,
+              { id: typeof args?.id === 'string' && args.id !== '' ? args.id : undefined },
+              {
+                runScripts: config.runScripts,
+                timeoutMs: config.installTimeoutMs,
+                signal: exec.signal,
+                actor: { tool: TOOL_APPLY, session: exec.agent?.session?.id, agent: exec.agent?.id },
+              },
+            )
+            return { ok: true, ...result }
+          } catch (error) {
+            throw new Error(String(error?.message ?? error))
+          }
+        },
+      }
+
+      const dropDefinition = {
+        name: TOOL_DROP,
+        description:
+          'Drop a queued install before it is applied; nothing is installed and the profile is unchanged. Applied '
+          + 'installs cannot be dropped. The newest pending entry when id is omitted. Requires approval.',
+        parameters: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', description: 'Queue entry id; the newest pending entry when omitted.' },
           },
           required: [],
           additionalProperties: false,
@@ -341,26 +381,18 @@ export function apply(ctx, rawConfig) {
               ok: { type: 'boolean' },
               id: { type: 'string' },
               state: { type: 'string' },
-              warning: { type: 'string' },
-              nextStep: { type: 'string' },
             },
             required: ['ok'],
           },
-          render: (_args, value) => [{ type: 'text', text: renderCancel(value) }],
+          render: (_args, value) => [{ type: 'text', text: renderDrop(value) }],
         },
-        timeoutMs: 120_000,
+        timeoutMs: 60_000,
         isConcurrencySafe: () => false,
         async execute(args, exec) {
           try {
-            await requireApproval(
-              ctx,
-              exec,
-              TOOL_CANCEL,
-              `${TOOL_CANCEL} ${args?.id ?? 'newest'} (profile ${profile.dir})`,
-              config,
-            )
+            await requireApproval(ctx, exec, TOOL_DROP, `${TOOL_DROP} ${args?.id ?? 'newest'} (profile ${profile.dir})`, config)
             exec.signal?.throwIfAborted?.()
-            const result = await cancel(profile, {
+            const result = await drop(profile, {
               id: typeof args?.id === 'string' && args.id !== '' ? args.id : undefined,
             })
             return { ok: true, ...result }
@@ -370,7 +402,7 @@ export function apply(ctx, rawConfig) {
         },
       }
 
-      const disposers = [installDefinition, cancelDefinition].map((definition) =>
+      const disposers = [installDefinition, applyDefinition, dropDefinition].map((definition) =>
         toolCtx.tools.register(definition),
       )
       return () => {

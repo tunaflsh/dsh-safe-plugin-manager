@@ -8,23 +8,17 @@ new code or a new bundle must not be relied on until DSH restarts.
 
 ## How it works
 
-1. The tool asks for approval (a grant, or a `danger-full-access` session).
-2. It snapshots the profile files and the installed package under
-   `<profile>/.safe-install/backups/<id>/`.
-3. It runs the profile's package manager **dependency-only** — no change to the
-   ordered `dsh.profile.bundles` list. HMR does not recompose for a
-   dependency-only manifest change, so a running host keeps its current code.
-4. It validates the installed package (bundle patch, exports entry, no
-   `workspace:` specs) and restores the snapshot if anything is unusable.
-5. For a bundle that is not selected yet, it appends the package to
-   `dsh.profile.bundles`.
-6. It records a durable `restart-required` marker. The card above the composer
-   shows it until the next start verifies the install.
-
-An **update** to an already-selected bundle changes no bundle row, so no
-recomposition happens; a restart is all it needs. A **new** bundle does change
-the selection, so HMR may load it live — the card still asks for a restart
-because the installed module generation only becomes current then.
+1. `safe_install` **queues** a target: local artifacts are validated now, the
+   profile is not touched. The entry records the target, version, reason and
+   the session that asked.
+2. The entry waits in **Pending installs** across restarts until you act.
+3. **Apply** (panel button or `safe_apply`) installs the package, adds the
+   dependency and appends a bundle row for a package that was not selected.
+   Profile files are captured first and restored if the batch fails.
+4. Applied entries can no longer be dropped; they wait for a DSH restart, and
+   startup verification records `verified` or `failed`.
+5. **Drop** (panel or `safe_drop`) deletes a pending entry. Nothing was
+   installed, so there is nothing to restore.
 
 ## Target forms
 
@@ -58,12 +52,16 @@ live in.
 
 ## The sidebar entry
 
-A **Restart queue** row in the left sidebar carries a yellow dot while an install
-is waiting for a restart. Its panel lists each queued package, version and mode,
-with a **Cancel** button. The panel's cancel POST is fenced to the application's
-own origin (loopback + `Origin` host equals `Host`), so a cross-site page cannot
-roll an install back. The same cancel is available to the Agent as
-`safe_cancel`.
+A **Pending installs** row in the left sidebar carries a dot while the queue has
+work (red when verification failed). Its panel lists every entry:
+
+- **pending** — `Apply` and `Drop`; nothing in the profile has changed yet.
+- **applied** — "Restart DSH to finish"; no drop.
+- **failed** — the verification problems, in red.
+
+The panel's apply and drop POSTs are fenced to the application's own origin
+(loopback + `Origin` host equals `Host`); the same actions exist as the
+`safe_apply` and `safe_drop` tools.
 
 ## Install this plugin
 
@@ -77,10 +75,12 @@ Restart DSH and refresh the page for the sidebar row.
 
 ## Limits
 
-- Several installs can queue up; each keeps its own backup. A second install of
-  the same package is refused until the first is verified or rolled back.
+- Pending entries persist through restarts until applied; applied entries cannot
+  be dropped.
+- Apply writes the profile live: an update changes only the dependency, while a
+  new bundle row may start loading through HMR. The restart is still required
+  for the installed module generation.
 - Install scripts are skipped unless `runScripts: true`.
-- A new bundle row is written live (see the trade-off above).
 - No registry version listing, no enable/disable, no removal — use
   `plugin_manager`.
 - It does not restart DSH or write session data.
