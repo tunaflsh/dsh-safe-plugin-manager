@@ -16,13 +16,14 @@ This is not a separate install tool any more. Agents keep calling
    the bundle row, and runs `hmr.reconcileProfile()` outside the call, so a
    provider swap cannot deadlock against the install call.
 3. Mutating `plugin_manager` calls (`install_bundle`, `remove_bundle`,
-   `set_bundle`, `set_plugin`) wait for that activation to finish before they
-   run.
+   `set_bundle`, `set_plugin`, `set_version_exemption`, `updateBundle`) are
+   serialized behind that activation.
 4. After the recomposition, the panel promotes entries to **Live** when HMR
    reports their loaded modules fresh. A patch-only bundle such as
    `@morlay/sandbox-profile` is confirmed through its dependency modules.
-5. The next start verifies and commits entries. Failure stays visible; a moved
-   installed version becomes `stale`.
+5. The next start verifies and commits staged/live entries. `installed` entries
+   are intentionally left unselected; failure stays visible; a moved installed
+   version becomes `stale`.
 
 Queued entries are only legacy records from older versions; the current path
 does not queue. The panel has no buttons.
@@ -64,8 +65,8 @@ live in.
 
 ## The sidebar entry
 
-A **Pending installs** row carries a dot while anything is queued, staged,
-failed or stale. The panel is display-only.
+A **Pending installs** row carries a dot while anything is queued, installed,
+staged, failed or stale. The panel is display-only.
 
 - `pending` — **Queued**; legacy record, nothing written.
 - `restart-required` — **Staged**; the profile is written and the recomposition
@@ -79,7 +80,9 @@ failed or stale. The panel is display-only.
 
 “Live” means the module reloaded with no load error and the host kept
 answering; it is not a guarantee that an in-flight call survived the
-recomposition or that the installed code behaves correctly.
+recomposition or that the installed code behaves correctly. If activation
+stays stuck for longer than `activationTimeoutMs`, the entry fails and the
+profile’s mutating manager calls stay closed until DSH restarts.
 
 ## Install this plugin
 

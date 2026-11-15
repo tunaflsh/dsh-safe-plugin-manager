@@ -11,7 +11,8 @@ recomposition are separated, and shows the result in a read-only panel.
    `installed`, without a bundle row.
 4. The tool call returns. A host task takes the profile lock, appends the bundle
    row, and runs `hmr.runExclusive(() => hmr.reconcileProfile())`.
-5. `remove_bundle`, `set_bundle` and `set_plugin` wait for that activation.
+5. `remove_bundle`, `set_bundle`, `set_plugin`, `set_version_exemption` and
+   `updateBundle` wait for that activation.
 6. After reconciliation, HMR-fresh entries become `live`. Patch-only bundles are
    confirmed through their dependency modules.
 7. The next start verifies and commits the entry.
@@ -26,6 +27,7 @@ Same grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 Display-only rows:
 
 - `Queued` — legacy record, inert.
+- `Installed (not selected)` — package written without a bundle row.
 - `Staged` — profile written; recomposition not confirmed.
 - `Live` — loaded modules are fresh.
 - red error — `failed` or version-mismatch `stale`.
