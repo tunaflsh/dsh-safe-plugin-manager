@@ -10,6 +10,7 @@
  */
 
 import {
+  forget,
   install,
   profileFromDir,
   pruneArtifacts,
@@ -22,9 +23,11 @@ export const name = 'dsh-safe-plugin-manager'
 
 const TOOL_INSTALL = 'safe_install'
 const TOOL_REVERT = 'safe_revert'
+const TOOL_DROP = 'safe_drop'
 const ROUTE_STATUS = '/safe-install/status'
 const ROUTE_EVENTS = '/safe-install/events'
 const ROUTE_REVERT = '/safe-install/revert'
+const ROUTE_DROP = '/safe-install/drop'
 
 /** @param {Record<string, any> | undefined} raw */
 function normalizeConfig(raw) {
@@ -70,6 +73,10 @@ async function requireApproval(ctx, exec, toolName, reason, config) {
 function renderInstall(value) {
   return `Installed ${value.package.name}@${value.package.version} (${value.mode === 'new' ? 'new bundle' : 'update'}). `
     + 'It stays inactive until the host recomposes: a restart, or another plugin install/removal.'
+}
+
+function renderDrop(value) {
+  return `Dropped ${value.package?.name ?? value.id} from the queue; the profile is untouched.`
 }
 
 function renderRevert(value) {
@@ -276,6 +283,33 @@ export function apply(ctx, rawConfig) {
         {
           kind: 'exact',
           method: 'POST',
+          path: ROUTE_DROP,
+          handler: async (request, response) => {
+            if (request.method !== 'POST') return sendJson(response, 405, { ok: false, error: 'method not allowed' })
+            if (!isLoopback(request) || !isSameOrigin(request)) {
+              return sendJson(response, 403, { ok: false, error: 'loopback same-origin only' })
+            }
+            let body = {}
+            try {
+              const raw = await readBody(request)
+              if (raw.trim() !== '') body = JSON.parse(raw)
+            } catch (error) {
+              return sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
+            }
+            try {
+              const result = await forget(profile, {
+                id: typeof body?.id === 'string' && body.id !== '' ? body.id : undefined,
+              })
+              broadcast()
+              sendJson(response, 200, { ok: true, result })
+            } catch (error) {
+              sendJson(response, 500, { ok: false, error: String(error?.message ?? error) })
+            }
+          },
+        },
+        {
+          kind: 'exact',
+          method: 'POST',
           path: ROUTE_REVERT,
           handler: async (request, response) => {
             if (request.method !== 'POST') return sendJson(response, 405, { ok: false, error: 'method not allowed' })
@@ -384,6 +418,51 @@ export function apply(ctx, rawConfig) {
         },
       }
 
+      const dropDefinition = {
+        name: TOOL_DROP,
+        description:
+          'Drop a stale entry from the queue. A stale entry records a version that is no longer installed; '
+          + 'dropping it changes no profile files. The newest stale entry when id is omitted. Requires approval.',
+        parameters: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', description: 'Install id; the newest stale entry when omitted.' },
+          },
+          required: [],
+          additionalProperties: false,
+        },
+        output: {
+          schema: {
+            type: 'object',
+            properties: {
+              ok: { type: 'boolean' },
+              id: { type: 'string' },
+              state: { type: 'string' },
+              package: { type: 'object' },
+            },
+            required: ['ok'],
+          },
+          render: (_args, value) => [{ type: 'text', text: renderDrop(value) }],
+        },
+        timeoutMs: 30_000,
+        isConcurrencySafe: () => false,
+        async execute(args, exec) {
+          try {
+            await requireApproval(ctx, exec, TOOL_DROP, `${TOOL_DROP} ${args?.id ?? 'newest stale'}`, config)
+            exec.signal?.throwIfAborted?.()
+            const result = await forget(
+              profile,
+              { id: typeof args?.id === 'string' && args.id !== '' ? args.id : undefined },
+              { actor: { tool: TOOL_DROP, session: exec.agent?.session?.id, agent: exec.agent?.id } },
+            )
+            broadcast()
+            return { ok: true, ...result }
+          } catch (error) {
+            throw new Error(String(error?.message ?? error))
+          }
+        },
+      }
+
       const revertDefinition = {
         name: TOOL_REVERT,
         description:
@@ -436,7 +515,7 @@ export function apply(ctx, rawConfig) {
         },
       }
 
-      const disposers = [installDefinition, revertDefinition].map((definition) => toolCtx.tools.register(definition))
+      const disposers = [installDefinition, revertDefinition, dropDefinition].map((definition) => toolCtx.tools.register(definition))
       return () => {
         for (const dispose of disposers) {
           try {
