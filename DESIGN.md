@@ -41,78 +41,67 @@ recomposition at all. This is the price of "plugin only, no CLI".
 safe_install
   ├─ approval
   ├─ parse target, allowlist, validate local artifacts
-  └─ queue entry (pending) + journal; profile untouched
-pending entry persists across restarts
-safe_apply / panel Apply
-  ├─ approval
-  ├─ profile lock + capture profile files (transient backup)
-  ├─ for each pending entry: pnpm add, inspect, append a new bundle row
-  ├─ entry applied + journal
-  └─ failure: restore the captured files; entries stay pending
-safe_drop / panel Drop
-  └─ pending only: remove the entry; nothing was installed
+  ├─ pnpm add, save the dependency, append a new bundle row
+  ├─ record the previous spec/version when this is an update
+  └─ entry restart-required + journal
 next start
-  ├─ startup verification for entries applied before this process
+  ├─ startup verification for entries installed before this process
   └─ verified | failed
+safe_revert / panel Revert
+  ├─ new bundle: remove the row, the dependency and the package
+  └─ update: reinstall the recorded previous version (its own restart)
 ```
 
 ## State machine
 
 ```
-pending ──(apply)──→ applied ──(next start)──→ verified | failed
-   └──(drop)──→ dropped
-
-applied and failed entries cannot be dropped; pending entries survive restarts.
+install ──→ restart-required ──(next start)──→ verified
+                     │
+                     ├──(checks fail)──→ failed
+                     └──(revert)──→ reverted        (new bundle)
+                     └──(revert)──→ restart-required (update reinstalled)
 ```
 
-`verify()` never mutates the composition. Per applied entry it reads the
-installed version and files, the manager's `installed/enabled/error` fields, and
-membership in `profileContext.startedBundles`.
-
-Entries applied **after** this host process started belong to the next start;
-verification skips them. Without that guard, an apply that reloads the plugin
-would be judged by a process that never started the new bundle.
+Verification never mutates the composition. Per entry it reads the installed
+version and files, the manager's `installed/enabled/error` fields, and
+membership in `profileContext.startedBundles`. An entry whose dependency was
+removed outside the installer is recorded as dropped.
 
 ## Data layout
 
 ```
 <profile>/.safe-install/
-  pending.json       entries: state (pending|applied|verified|failed|dropped),
-                     target, package, actor, reason, attempts
-  journal.jsonl      append-only: stage / apply / drop / verify / refusals
-  apply-backups/<n>/ transient profile files captured for one apply batch
+  pending.json       entries: state, target, package, previous, actor, reason
+  journal.jsonl      append-only: stage / install / revert / verify / refusals
+  apply-backups/<n>/ transient profile files captured for one install batch
 <profile>/package.json.lock    same writer lock the Harness manager takes
 ```
-
-No long-lived package backups: dropping only happens before anything is
-installed, so there is nothing to restore.
 
 ## Safety properties
 
 - **Approval first**: every tool and panel action goes through
   `ctx.approval.request`; with no approval channel only a `danger-full-access`
   session proceeds.
-- **Staging is inert**: `safe_install` validates and queues; it writes nothing
-  the host reads.
-- **Apply is the only writer**: one lock, profile files captured first and
-  restored on any failure in the batch.
-- **Applied is immutable**: no drop after apply; only the next start verifies.
+- **One writer**: an install/revert takes the profile lock and captures the
+  profile files first, restoring them when the package manager fails.
+- **Revert is a reinstall, not a snapshot restore**: a new bundle is removed; an
+  update reinstalls the recorded previous spec, so later unrelated changes
+  survive.
 - **Allowlist**: local sources resolve under `config.allowedRoots`.
 - **No session writes**, no patch edits, no registry management.
 
 ## UI
 
 - A **Pending installs** row in the left sidebar (`sidebar.panellist`) whose
-  icon carries a dot while the queue has work (red on verification failure).
-- The panel (`main`, key = the row id) lists entries: pending → **Apply** /
-  **Drop**; applied → "restart to finish"; failed → the problem list.
-- The status feed is read-only; apply and drop are same-origin POSTs (loopback +
-  `Origin` host equals `Host`), and the same actions exist as the `safe_apply`
-  and `safe_drop` tools. The session link opens the session that queued an
-  entry.
+  icon carries a dot while an entry is `restart-required` or `failed`.
+- The panel (`main`, key = the row id) lists entries: restart-required →
+  "restart DSH to finish"; verified → "active"; failed → the problem list.
+  Every entry has **Revert**.
+- The status feed is read-only; revert is a same-origin POST (loopback +
+  `Origin` host equals `Host`), and the same action is `safe_revert`. The
+  session link opens the session that ran the install.
 
-Not built: a diff preview, a journal view, and a quit/relaunch hook (the shell
-exposes none).
+Not built: a diff preview and a journal view.
 
 ## Test plan and what was run
 

@@ -8,17 +8,17 @@ new code or a new bundle must not be relied on until DSH restarts.
 
 ## How it works
 
-1. `safe_install` **queues** a target: local artifacts are validated now, the
-   profile is not touched. The entry records the target, version, reason and
-   the session that asked.
-2. The entry waits in **Pending installs** across restarts until you act.
-3. **Apply** (panel button or `safe_apply`) installs the package, adds the
-   dependency and appends a bundle row for a package that was not selected.
-   Profile files are captured first and restored if the batch fails.
-4. Applied entries can no longer be dropped; they wait for a DSH restart, and
-   startup verification records `verified` or `failed`.
-5. **Drop** (panel or `safe_drop`) deletes a pending entry. Nothing was
-   installed, so there is nothing to restore.
+1. `safe_install` validates the target and installs it immediately: the package
+   manager runs, the dependency is saved, and a new bundle is appended to the
+   profile selection.
+2. For an **update**, the install also records the previous spec and version of
+   the package.
+3. The entry waits as `restart-required` until the next start verifies it. The
+   sidebar row carries a dot meanwhile.
+4. **Revert** undoes an entry at any time: a new bundle is removed again
+   (selection, dependency, package), and an update reinstalls the recorded
+   previous version. The revert itself is a live install and needs its own
+   restart when it changes a version.
 
 ## Target forms
 
@@ -52,16 +52,16 @@ live in.
 
 ## The sidebar entry
 
-A **Pending installs** row in the left sidebar carries a dot while the queue has
-work (red when verification failed). Its panel lists every entry:
+A **Pending installs** row in the left sidebar carries a dot while an install
+waits for a restart (red once verification fails). Each entry shows its package,
+version, mode and reason, with a **Revert** button:
 
-- **pending** — `Apply` and `Drop`; nothing in the profile has changed yet.
-- **applied** — "Restart DSH to finish"; no drop.
-- **failed** — the verification problems, in red.
+- `restart-required` — installed, waiting for the next start;
+- `verified` — active;
+- `failed` — the verification problems, in red.
 
-The panel's apply and drop POSTs are fenced to the application's own origin
-(loopback + `Origin` host equals `Host`); the same actions exist as the
-`safe_apply` and `safe_drop` tools.
+Revert is accepted only from this application's own origin (loopback + `Origin`
+host equals `Host`); the same action is the `safe_revert` tool.
 
 ## Install this plugin
 
@@ -75,14 +75,10 @@ Restart DSH and refresh the page for the sidebar row.
 
 ## Limits
 
-- Pending entries persist through restarts until applied; applied entries cannot
-  be dropped.
-- Apply writes the profile live: an update changes only the dependency, while a
-  new bundle row may start loading through HMR. The restart is still required
-  for the installed module generation.
+- A revert of a new bundle removes it; a revert of an update reinstalls the
+  previous version, which is itself a live install and needs a restart.
 - Install scripts are skipped unless `runScripts: true`.
-- No registry version listing, no enable/disable, no removal — use
-  `plugin_manager`.
+- No registry version listing, no enable/disable — use `plugin_manager`.
 - It does not restart DSH or write session data.
 
 ## Development
