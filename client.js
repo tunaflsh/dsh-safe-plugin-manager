@@ -3,7 +3,7 @@
  *
  * A "Pending installs" row in the left sidebar. Its icon carries a dot while
  * an install waits for a restart (red once verification fails), and its panel
- * offers Stage and Drop for queued entries.
+ * is read-only status: the patched plugin_manager stages installs.
  */
 
 window.__ModuleLoader__.load({
@@ -118,27 +118,6 @@ window.__ModuleLoader__.load({
         lineHeight: '18px',
         cursor: 'pointer',
       },
-      headRow: {
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: '12px',
-      },
-      actions: {
-        display: 'flex',
-        flex: '0 0 auto',
-        gap: '6px',
-      },
-      button: {
-        flex: '0 0 auto',
-        border: '1px solid var(--dsw-alias-border-l2)',
-        background: 'transparent',
-        color: 'var(--dsw-alias-label-primary)',
-        borderRadius: '8px',
-        padding: '4px 10px',
-        fontSize: '12px',
-        cursor: 'pointer',
-      },
       empty: { color: 'var(--dsw-alias-label-secondary)', padding: '28px 32px', fontSize: '13px' },
     }
 
@@ -192,34 +171,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    async function post(url, body) {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body ?? {}),
-      })
-      if (!response.ok) {
-        const payload = await response.json().catch(() => null)
-        throw new Error(payload?.error ?? `${url} failed (${response.status})`)
-      }
-      return response.json().catch(() => null)
-    }
-
-    function QueueRow({ entry, onChanged }) {
-      const [busy, setBusy] = React.useState(null)
-      const [error, setError] = React.useState(null)
-      const run = async (action, url) => {
-        setBusy(action)
-        setError(null)
-        try {
-          await post(url, { id: entry.id })
-          onChanged?.()
-        } catch (cause) {
-          setError(String(cause?.message ?? cause))
-        } finally {
-          setBusy(null)
-        }
-      }
+    function QueueRow({ entry }) {
       const messages = (entry.verification?.problems ?? []).map((problem) => problem.message).filter(Boolean)
       const label = entry.name
         ? `${entry.name}${entry.version ? `@${entry.version}` : ''}`
@@ -262,106 +214,31 @@ window.__ModuleLoader__.load({
                 sessionLabel(entry),
               )
             : null,
-          error ? h('div', { style: styles.problems, children: error }) : null,
-        ),
-        h(
-          'div',
-          { style: styles.actions },
-          entry.state === 'pending'
-            ? h(
-                'button',
-                { type: 'button', style: styles.button, disabled: busy !== null, onClick: () => run('stage', 'safe-install/stage') },
-                busy === 'stage' ? text('Staging…', '暂存中…') : text('Stage', '暂存'),
-              )
-            : null,
-          entry.state === 'pending' || entry.state === 'failed' || entry.state === 'stale'
-            ? h(
-                'button',
-                { type: 'button', style: styles.button, disabled: busy !== null, onClick: () => run('drop', 'safe-install/drop') },
-                busy === 'drop' ? text('Dropping…', '丢弃中…') : text('Drop', '丢弃'),
-              )
-            : null,
         ),
       )
     }
 
     function Panel() {
-      const [entries, reload] = useEntries(true)
-      const [busy, setBusy] = React.useState(false)
-      const [error, setError] = React.useState(null)
-      const pending = entries.filter((entry) => entry.state === 'pending').length
-      const droppable = entries.filter(
-        (entry) => entry.state === 'pending' || entry.state === 'failed' || entry.state === 'stale',
-      ).length
-      const stageAll = async () => {
-        setBusy(true)
-        setError(null)
-        try {
-          await post('safe-install/stage-all')
-          reload()
-        } catch (cause) {
-          setError(String(cause?.message ?? cause))
-        } finally {
-          setBusy(false)
-        }
-      }
-      const dropAll = async () => {
-        setBusy(true)
-        setError(null)
-        try {
-          await post('safe-install/drop-all')
-          reload()
-        } catch (cause) {
-          setError(String(cause?.message ?? cause))
-        } finally {
-          setBusy(false)
-        }
-      }
-
+      const [entries] = useEntries(true)
       return h(
         'div',
         { style: styles.panel },
-        h(
-          'div',
-          { style: styles.headRow },
-          h('h2', { style: styles.head, children: text('Pending installs', '待安装') }),
-          h(
-            'div',
-            { style: styles.actions },
-            pending > 0
-              ? h(
-                  'button',
-                  { type: 'button', style: styles.button, disabled: busy, onClick: stageAll },
-                  busy ? text('Staging…', '暂存中…') : text(`Stage all (${pending})`, `全部暂存（${pending}）`),
-                )
-              : null,
-            droppable > 0
-              ? h(
-                  'button',
-                  { type: 'button', style: styles.button, disabled: busy, onClick: dropAll },
-                  busy ? text('Dropping…', '丢弃中…') : text(`Drop all (${droppable})`, `全部丢弃（${droppable}）`),
-                )
-              : null,
-          ),
-        ),
+        h('h2', { style: styles.head, children: text('Pending installs', '待安装') }),
         h(
           'p',
           { style: styles.subhead },
           text(
-            'safe_install stages immediately and writes the profile. Queued rows left by older versions can still '
-              + 'be staged or dropped here. Restart DSH as soon as possible — any recomposition can break DSH. '
-              + 'Staged installs cannot be reverted.',
-            'safe_install 会立即暂存并写入 profile。旧版本遗留的排队项仍可在这里暂存或丢弃。请尽快重启 DSH——任何重组'
-              + '都可能使 DSH 崩溃。已暂存的安装无法还原。',
+            'plugin_manager installs are staged through the safe path: the profile is written, then DSH recomposes '
+              + 'outside the tool call. This panel is read-only.',
+            'plugin_manager 的安装会走安全路径：先写入 profile，再由 DSH 在工具调用之外重组。此面板只显示状态。',
           ),
         ),
-        error ? h('div', { style: styles.problems, children: error }) : null,
         entries.length === 0
           ? h('div', { style: styles.meta, children: text('No pending installs.', '没有待安装项。') })
           : h(
               'ul',
               { style: styles.list },
-              entries.map((entry) => h(QueueRow, { key: entry.id, entry, onChanged: reload })),
+              entries.map((entry) => h(QueueRow, { key: entry.id, entry })),
             ),
       )
     }
@@ -369,7 +246,7 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'uiWorkspace'],
       apply(ctx) {
-        /* The host pushes a change notice after every stage, drop and
+        /* The host pushes a change notice after every install and
          * verification; refresh the shared queue when it arrives. */
         try {
           const events = new EventSource('safe-install/events')

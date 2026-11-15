@@ -1,29 +1,36 @@
 # dsh-safe-plugin-manager
 
-Agent tools (`safe_install`, `safe_drop`) and a sidebar panel for DSH plugin installs
-that **need a restart** — a local tarball or package directory, an npm spec, or a Git source.
+Patches `plugin_manager install_bundle` so a host-code install is written without
+recomposing inside the tool call, then recomposes outside it and verifies the
+result. The sidebar panel is read-only status.
 
-`plugin_manager` remains the normal path. This plugin covers the case where the
-new code or a new bundle must not be relied on until DSH restarts.
+This is not a separate install tool any more. Agents keep calling
+`plugin_manager`; this plugin changes only the install path.
 
 ## How it works
 
-1. `safe_install` validates the target and **stages it immediately**: the
-   package manager runs, the dependency is saved, and a new bundle is appended
-   to the selection. The entry becomes `restart-required`.
-2. Restart DSH as soon as possible. A staged install is armed: the next host
-   recomposition can activate it, and for a provider (sandbox, filesystem, web,
-   LLM, tools, session) that can break DSH. There is no revert after staging.
-3. The next start verifies the entry: success commits it (removed from the
-   queue); failure stays visible for a manual fix. If the installed version
-   moved, the entry is `stale` and can be dropped.
-4. Queued entries written by an older version can still be staged from the
-   panel with **Stage** / **Stage all**, or dropped. Nothing new is queued by
-   the tool.
+1. `plugin_manager install_bundle` is routed through this plugin's installer:
+   the package manager runs, the dependency is saved, and a new bundle row is
+   appended. The entry becomes `restart-required`.
+2. The tool call returns without reconciling. A host-side task then runs
+   `hmr.reconcileProfile()` outside the call, so a provider swap cannot deadlock
+   against the install call.
+3. Mutating `plugin_manager` calls (`install_bundle`, `remove_bundle`,
+   `set_bundle`, `set_plugin`) wait for that activation to finish before they
+   run.
+4. After the recomposition, the panel promotes entries to **Live** when HMR
+   reports their loaded modules fresh. A patch-only bundle such as
+   `@morlay/sandbox-profile` is confirmed through its dependency modules.
+5. The next start verifies and commits entries. Failure stays visible; a moved
+   installed version becomes `stale`.
+
+Queued entries are only legacy records from older versions; the current path
+does not queue. The panel has no buttons.
 
 ## Target forms
 
-`safe_install` takes the same `target` forms as `plugin_manager install_bundle`; only `link:`, `portal:` and `workspace:` are refused.
+`plugin_manager install_bundle` takes the same forms as before; only `link:`,
+`portal:` and `workspace:` are refused.
 
 | Form | Example |
 |---|---|
@@ -33,6 +40,9 @@ new code or a new bundle must not be relied on until DSH restarts.
 | tarball URL | `https://host/my-plugin-0.2.0.tgz` |
 
 Local paths must be absolute and inside `allowedRoots`.
+
+The safe path does not support `registry:` overrides or `enabled: false`; both
+throw instead of silently changing semantics.
 
 ## Configuration
 
@@ -44,7 +54,6 @@ In the profile patch:
     allowedRoots:
       - /home/me/artifacts
     runScripts: false        # true runs package install scripts
-    requireApproval: true
     installTimeoutMs: 240000
 ```
 
@@ -54,27 +63,19 @@ live in.
 ## The sidebar entry
 
 A **Pending installs** row carries a dot while anything is queued, staged,
-failed or stale.
+failed or stale. The panel is display-only.
 
-- `pending` — **Queued**, normally left by an older version; nothing written.
-  Buttons **Stage** and **Drop**; the header offers **Stage all** and **Drop all**.
-- `restart-required` — **Staged**; restart DSH as soon as possible (the panel
-  description carries the warning). No buttons.
-- `live` — **Live**: a recomposition activated it and HMR confirmed the
-  running module. The row stays until the next start, which commits it. No
-  buttons.
-- `failed` — the verification error in red; **Drop** removes the record only.
-- `stale` — the version-mismatch error in red, same style as `failed`; **Drop**
-  removes the record only.
+- `pending` — **Queued**; legacy record, nothing written.
+- `restart-required` — **Staged**; the profile is written and the recomposition
+  has not confirmed the running code yet. Restart DSH if it stays here.
+- `live` — **Live**: HMR confirmed the loaded module, directly or through a
+  patch-only bundle's dependencies.
+- `failed` — the verification error in red.
+- `stale` — the version-mismatch error in red.
 
-“Live” means the module reloaded with no load error and the host
-kept answering; it is not a guarantee that an in-flight call survived the
+“Live” means the module reloaded with no load error and the host kept
+answering; it is not a guarantee that an in-flight call survived the
 recomposition or that the installed code behaves correctly.
-
-Stage/Drop are accepted only from this application's own origin (loopback +
-`Origin` host equals `Host`). Queued entries (normally left by older versions)
-persist until staged or dropped. `safe_install` stages immediately; `safe_drop`
-(with `all: true`) drops every queued, failed or stale entry.
 
 ## Install this plugin
 
@@ -90,14 +91,12 @@ Restart DSH and refresh the page for the sidebar row.
 
 - **No revert.** Once staged, the only way back is `plugin_manager` removal or a
   downgrade, or fixing the profile by hand.
-- Drop only discards a queued, failed or stale record; it never changes the profile.
 - Updating a package installed as `link:` is refused; update the checkout or
   install it as a `file:` tarball or directory first.
 - A repacked artifact with an unchanged version and path is re-installed
   (`--force`), so a same-version rebuild is picked up; ordinary updates skip the
   force.
-- A queued install (legacy) is validated when queued, but its local artifact
-  must still exist when staged.
+- A legacy queued record is inert; the current path does not create new ones.
 - Install scripts are skipped unless `runScripts: true`.
 - No registry version listing, no enable/disable — use `plugin_manager`.
 - It does not restart DSH or write session data.
@@ -106,10 +105,10 @@ Restart DSH and refresh the page for the sidebar row.
 
 ```sh
 npm run check   # syntax
-npm test        # target parsing, manifest checks, queue/stage/drop, install
+npm test        # target parsing, manifest checks, installer, live gate
 ```
 
-Layout: `index.js` (host plugin, tools, routes, startup verification), `client.js`
+Layout: `index.js` (service patch, routes, activation, verification), `client.js`
 (sidebar row and panel), `lib/spec.js` (pure planning), `lib/installer.js`
 (queue/stage/install/drop/verify/status), `lib/paths.js` (atomic writes, lock, journal).
 See [DESIGN.md](DESIGN.md) for the policy and the drill results.
