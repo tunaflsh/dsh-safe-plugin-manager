@@ -73,7 +73,8 @@ removed outside the installer is recorded as dropped.
   pending.json       entries: state, target, package, previous, actor, reason
   journal.jsonl      append-only: stage / install / revert / verify / refusals
   apply-backups/<n>/ transient profile files captured for one install batch
-  artifacts/<id>/    local artifacts copied so an update can be reverted
+  artifacts/<id>/    local artifacts copied so an update can be reverted;
+                     pruned on revert and at startup for entries gone from the queue
 <profile>/package.json.lock    same writer lock the Harness manager takes
 ```
 

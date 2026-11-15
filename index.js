@@ -12,6 +12,7 @@
 import {
   install,
   profileFromDir,
+  pruneArtifacts,
   revert,
   status,
   verify,
@@ -162,6 +163,7 @@ export function apply(ctx, rawConfig) {
     managerCtx.effect(() => {
       const timer = setTimeout(async () => {
         try {
+          await pruneArtifacts(profile).catch(() => {})
           const bundles = await managerCtx.pluginManager.listBundles().catch(() => undefined)
           await verify(profile, {
             bundles,
