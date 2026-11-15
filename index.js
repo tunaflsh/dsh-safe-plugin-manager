@@ -25,6 +25,9 @@ import { acquireLock } from './lib/paths.js'
 
 export const name = 'dsh-safe-plugin-manager'
 
+/** Per-service, per-method patch layers for out-of-order cleanup. */
+const patchStacks = new WeakMap()
+
 const ROUTE_STATUS = '/safe-install/status'
 const ROUTE_EVENTS = '/safe-install/events'
 
@@ -35,6 +38,7 @@ function normalizeConfig(raw) {
     allowedRoots: Array.isArray(config.allowedRoots) ? config.allowedRoots.filter((root) => typeof root === 'string') : [],
     runScripts: config.runScripts === true,
     installTimeoutMs: Number.isInteger(config.installTimeoutMs) ? config.installTimeoutMs : 240_000,
+    activationTimeoutMs: Number.isInteger(config.activationTimeoutMs) ? config.activationTimeoutMs : 120_000,
   }
 }
 
@@ -142,11 +146,17 @@ export function confirmedLiveEntryIds(hmr, profileDir, entries) {
       return undefined
     }
   }
-  const declaredDependencies = (name) => {
+  const dependencyNames = (name) => {
     const manifest = manifestOf(name)
     return [...new Set([
       ...Object.keys(manifest?.dependencies ?? {}),
       ...Object.keys(manifest?.optionalDependencies ?? {}),
+    ])]
+  }
+  const declaredDependencies = (name) => {
+    const manifest = manifestOf(name)
+    return [...new Set([
+      ...dependencyNames(name),
       ...Object.keys(manifest?.peerDependencies ?? {}),
     ])]
   }
@@ -177,24 +187,28 @@ export function confirmedLiveEntryIds(hmr, profileDir, entries) {
   for (const entry of entries) {
     if (entry.state !== 'restart-required' || typeof entry.package?.name !== 'string') continue
     const name = entry.package.name
+    const manifest = manifestOf(name)
     const own = urlsUnder(name)
     const ownFresh = isFresh(own)
     const declared = declaredDependencies(name)
-    const providers = providerNames(name).filter((provider) => declared.includes(provider))
-    /* A bundle's own fresh module is not enough when its patch names provider
-     * packages: every declared provider must also be loaded and fresh. */
+    const names = providerNames(name)
+    const providers = names.filter((provider) => declared.includes(provider))
+    /* Code-bearing means the patch names the bundle itself, or the bundle has
+     * an entry but its patch names no providers (a parse failure is treated
+     * conservatively as code-bearing). */
+    const codeBearing = names.includes(name) || (names.length === 0 && (manifest?.exports !== undefined || own.length > 0))
     const providersFresh = providers.length > 0 && providers.every((provider) => isFresh(urlsUnder(provider)))
+    if (codeBearing) {
+      if (ownFresh && (providers.length === 0 || providersFresh)) ids.push(entry.id)
+      continue
+    }
+    /* A patch-only bundle has no module of its own; require its provider rows,
+     * or its declared dependency packages when no provider row parsed. Peer
+     * dependencies are host-provided and are not required in that fallback. */
+    const fallback = dependencyNames(name)
     if (providers.length > 0) {
-      if ((own.length === 0 || ownFresh) && providersFresh) ids.push(entry.id)
-      continue
-    }
-    if (ownFresh) {
-      ids.push(entry.id)
-      continue
-    }
-    /* A patch-only bundle has no module of its own; fall back to its declared
-     * dependency packages. */
-    if (own.length === 0 && declared.length > 0 && declared.every((provider) => isFresh(urlsUnder(provider)))) {
+      if (providersFresh) ids.push(entry.id)
+    } else if (fallback.length > 0 && fallback.every((provider) => isFresh(urlsUnder(provider)))) {
       ids.push(entry.id)
     }
   }
@@ -386,7 +400,9 @@ export function apply(ctx, rawConfig) {
           } catch {
             /* the gate stays closed until the operation settles */
           }
-        }, 120_000)
+          ctx.emit?.('plugin-manager/changed', { reason: 'install' })
+          broadcast()
+        }, config.activationTimeoutMs)
         activationTimer = setTimeout(async () => {
           if (disposed) {
             clearTimeout(timeoutTimer)
@@ -429,8 +445,9 @@ export function apply(ctx, rawConfig) {
       const raw = manager[Symbol.for('cordis.original')] ?? manager
       const names = ['installBundle', 'removeBundle', 'setBundleEnabled', 'setPluginEnabled', 'setVersionExemption', 'updateBundle']
         .filter((name) => typeof raw[name] === 'function')
-      const descriptors = Object.fromEntries(names.map((name) => [name, Object.getOwnPropertyDescriptor(raw, name)]))
       const previous = Object.fromEntries(names.map((name) => [name, raw[name]]))
+      const stacks = patchStacks.get(raw) ?? new Map()
+      patchStacks.set(raw, stacks)
       const wrappers = {}
       let activationTimer = null
       let pendingRelease = null
@@ -494,12 +511,14 @@ export function apply(ctx, rawConfig) {
           return previous.updateBundle.apply(raw, args)
         })
       }
-      raw.installBundle = wrappers.installBundle
-      raw.removeBundle = wrappers.removeBundle
-      raw.setBundleEnabled = wrappers.setBundleEnabled
-      raw.setPluginEnabled = wrappers.setPluginEnabled
-      if (wrappers.setVersionExemption !== undefined) raw.setVersionExemption = wrappers.setVersionExemption
-      if (wrappers.updateBundle !== undefined) raw.updateBundle = wrappers.updateBundle
+      for (const name of names) {
+        const wrapper = wrappers[name]
+        if (wrapper === undefined) continue
+        const stack = stacks.get(name) ?? []
+        stack.push({ wrapper, previousDescriptor: Object.getOwnPropertyDescriptor(raw, name) })
+        stacks.set(name, stack)
+        raw[name] = wrapper
+      }
 
       return () => {
         disposed = true
@@ -510,10 +529,20 @@ export function apply(ctx, rawConfig) {
           pendingRelease = null
         }
         for (const name of names) {
-          const current = Object.getOwnPropertyDescriptor(raw, name)
-          if (current?.value !== wrappers[name]) continue
-          if (descriptors[name] !== undefined) Object.defineProperty(raw, name, descriptors[name])
-          else delete raw[name]
+          const stack = stacks.get(name)
+          if (stack === undefined) continue
+          const index = stack.findIndex((layer) => layer.wrapper === wrappers[name])
+          if (index < 0) continue
+          const [layer] = stack.splice(index, 1)
+          if (index < stack.length) {
+            /* A layer above remains; make it skip this layer when it restores. */
+            stack[index].previousDescriptor = layer.previousDescriptor
+          } else if (layer.previousDescriptor !== undefined) {
+            Object.defineProperty(raw, name, layer.previousDescriptor)
+          } else {
+            delete raw[name]
+          }
+          if (stack.length === 0) stacks.delete(name)
         }
       }
     }, 'dsh-safe-plugin-manager: safe install path')

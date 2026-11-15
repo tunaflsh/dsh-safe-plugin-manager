@@ -35,12 +35,15 @@ There are no Agent tools and no panel actions.
 ## Activation
 
 1. The patched `installBundle` awaits any previous activation.
-2. It calls `install()`, which releases the profile lock after writing.
-3. It schedules a task: `hmr.runExclusive(() => hmr.reconcileProfile())`.
-4. `removeBundle`, `setBundleEnabled` and `setPluginEnabled` await the same
-   activation chain before delegating to the original methods.
+2. It calls `install()` with `select:false`; the entry becomes `installed`.
+3. It schedules a task that takes the profile lock, calls `selectUnlocked()`
+   (appends the row) and then `hmr.runExclusive(() => hmr.reconcileProfile())`.
+4. `installBundle`, `removeBundle`, `setBundleEnabled`, `setPluginEnabled`,
+   `setVersionExemption` and `updateBundle` share one mutation queue; inner
+   `updateBundle` calls re-enter through AsyncLocalStorage.
 5. After reconciliation, `refreshLive()` promotes entries whose loaded modules
-   HMR reports fresh.
+   HMR reports fresh. An activation that exceeds `activationTimeoutMs` records
+   `failed` but keeps the mutation queue closed until DSH restarts.
 
 A patch-only bundle such as `@morlay/sandbox-profile` has no module of its own; its
 provider code is in a dependency such as `@morlay/dsh-sandbox-local`. Live
@@ -68,7 +71,7 @@ red. No buttons, no POST routes. SSE refreshes the list after an activation.
 
 ## Safety properties
 
-- Only `stage()` writes the profile, under `package.json.lock`.
+- `stage()` and `selectUnlocked()` write the profile under `package.json.lock`.
 - The recomposition runs outside the install call, so it cannot wait on the
   profile lock held by `plugin_manager`.
 - Mutating manager calls are serialized behind the activation.
@@ -82,5 +85,6 @@ red. No buttons, no POST routes. SSE refreshes the list after an activation.
 
 - The service patch is DSH-internal and can break on upgrade.
 - `install_bundle` no longer emits the manager's install-progress events.
-- A failed activation leaves the record `restart-required`; a restart commits it.
+- A failed activation records `failed`; a timeout leaves the mutation queue
+  closed until restart.
 - No revert; repair with `plugin_manager remove_bundle` or the profile by hand.

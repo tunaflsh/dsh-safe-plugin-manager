@@ -8,6 +8,8 @@
 #   runScripts    true runs package install scripts; default false keeps staging
 #                 free of unapproved code execution
 #   installTimeoutMs default 240000
+#   activationTimeoutMs default 120000; on timeout the entry fails and the
+#   mutation gate stays closed until DSH restarts
 - insert:
     - id: safe-plugin-manager
       name: 'dsh-safe-plugin-manager'
@@ -15,3 +17,4 @@
         allowedRoots: []
         runScripts: false
         installTimeoutMs: 240000
+        activationTimeoutMs: 120000

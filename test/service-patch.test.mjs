@@ -125,3 +125,52 @@ test('apply patches installBundle through a traceable proxy and restores it', as
   for (const dispose of disposers.reverse()) dispose?.()
   for (const name of Object.keys(originals)) assert.equal(raw[name], originals[name])
 })
+
+test('two patch layers restore correctly when the lower layer unloads first', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-service-layer-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await writeFile(path.join(dir, 'package.json'), JSON.stringify({
+    name: 'profile', private: true, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base'] } }, dependencies: {},
+  }))
+  const pm = await fakePackageManager(dir)
+  const raw = {
+    installBundle() { return { original: true } },
+    removeBundle() { return { removed: true } },
+    setBundleEnabled() { return { enabled: true } },
+    setPluginEnabled() { return { enabled: true } },
+    setVersionExemption() { return { ok: true } },
+    updateBundle() { return { updated: true } },
+    listBundles: async () => [],
+  }
+  const manager = traceable(raw)
+  const original = raw.installBundle
+  const make = () => {
+    const disposers = []
+    const managerCtx = {
+      pluginManager: manager,
+      logger: { warn() {} },
+      effect(fn) { const dispose = fn(); disposers.push(dispose); return dispose },
+    }
+    const ctx = {
+      profileContext: { dir, name: 'profile', packageManager: pm },
+      inject(names, callback) {
+        if (names.includes('pluginManager')) return callback(managerCtx)
+        return undefined
+      },
+      get(name) { return name === 'pluginManager' ? manager : undefined },
+      emit() {},
+      logger: { warn() {} },
+    }
+    apply(ctx, { allowedRoots: [os.tmpdir()] })
+    return disposers
+  }
+  const first = make()
+  const firstWrapper = raw.installBundle
+  const second = make()
+  const secondWrapper = raw.installBundle
+  assert.notEqual(firstWrapper, secondWrapper)
+  for (const dispose of first.reverse()) dispose?.()
+  assert.equal(raw.installBundle, secondWrapper)
+  for (const dispose of second.reverse()) dispose?.()
+  assert.equal(raw.installBundle, original)
+})

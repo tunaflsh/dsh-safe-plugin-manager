@@ -106,7 +106,7 @@ test('a code-bearing bundle needs its providers fresh too', async () => {
       dsh: { bundle: { patch: './cordis.patch.yml' } },
       dependencies: { 'provider-b': '1.0.0' },
     }))
-    await writeFile(path.join(bundleDir, 'cordis.patch.yml'), '- insert:\n    - id: b\n      name: provider-b\n')
+    await writeFile(path.join(bundleDir, 'cordis.patch.yml'), '- insert:\n    - id: self\n      name: code-bundle\n    - id: b\n      name: provider-b\n')
     const providerDir = path.join(dir, 'node_modules', 'provider-b')
     await mkdir(providerDir, { recursive: true })
     await writeFile(path.join(providerDir, 'package.json'), JSON.stringify({ name: 'provider-b', version: '1.0.0' }))
@@ -114,7 +114,31 @@ test('a code-bearing bundle needs its providers fresh too', async () => {
     const provider = `file://${providerDir}/index.js`
     const entry = { id: 'e', state: 'restart-required', package: { name: 'code-bundle' } }
     assert.deepEqual(confirmedLiveEntryIds(hmr([own]), dir, [entry]), [])
+    assert.deepEqual(confirmedLiveEntryIds(hmr([provider]), dir, [entry]), [])
     assert.deepEqual(confirmedLiveEntryIds(hmr([own, provider]), dir, [entry]), ['e'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('host peer dependencies are not required for a patch-only fallback', async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-live-gate-'))
+  try {
+    const bundleDir = path.join(dir, 'node_modules', 'patch-bundle')
+    await mkdir(bundleDir, { recursive: true })
+    await writeFile(path.join(bundleDir, 'package.json'), JSON.stringify({
+      name: 'patch-bundle',
+      dependencies: { 'provider-a': '1.0.0' },
+      peerDependencies: { '@deepseek-ai/dsh-host': '^1' },
+    }))
+    const providerDir = path.join(dir, 'node_modules', 'provider-a')
+    await mkdir(providerDir, { recursive: true })
+    await writeFile(path.join(providerDir, 'package.json'), JSON.stringify({ name: 'provider-a', version: '1.0.0' }))
+    const entry = { id: 'p', state: 'restart-required', package: { name: 'patch-bundle' } }
+    assert.deepEqual(confirmedLiveEntryIds(hmr([`file://${providerDir}/index.js`]), dir, [entry]), ['p'])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
