@@ -24,22 +24,32 @@ window.__ModuleLoader__.load({
       return String(entry.actor?.session ?? '')
     }
 
-    function useEntries() {
-      const [entries, setEntries] = React.useState([])
-      const load = React.useCallback(async () => {
-        try {
-          const response = await fetch('safe-install/status', { headers: { accept: 'application/json' } })
-          if (!response.ok) return
-          const body = await response.json()
-          setEntries(Array.isArray(body?.entries) ? body.entries : [])
-        } catch {
-          /* the host may be restarting; keep the last state */
-        }
-      }, [])
+    /* One queue state shared by the sidebar dot and the panel, so opening the
+     * panel refreshes both. */
+    const store = { entries: [], listeners: new Set(), loaded: false }
+
+    async function refreshQueue() {
+      try {
+        const response = await fetch('safe-install/status', { headers: { accept: 'application/json' } })
+        if (!response.ok) return
+        const body = await response.json()
+        store.entries = Array.isArray(body?.entries) ? body.entries : []
+        store.loaded = true
+        for (const listener of store.listeners) listener(store.entries)
+      } catch {
+        /* the host may be restarting; keep the last state */
+      }
+    }
+
+    function useEntries(refreshOnMount = false) {
+      const [entries, setEntries] = React.useState(store.entries)
       React.useEffect(() => {
-        void load()
-      }, [load])
-      return [entries, load]
+        const listener = (next) => setEntries(next)
+        store.listeners.add(listener)
+        if (refreshOnMount || !store.loaded) void refreshQueue()
+        return () => store.listeners.delete(listener)
+      }, [refreshOnMount])
+      return [entries, refreshQueue]
     }
 
     const dotState = (entries) => {
@@ -49,16 +59,6 @@ window.__ModuleLoader__.load({
     }
 
     const styles = {
-      glyph: { position: 'relative', display: 'inline-flex', lineHeight: 0 },
-      dot: (color) => ({
-        position: 'absolute',
-        top: '-1px',
-        right: '-2px',
-        width: '6px',
-        height: '6px',
-        borderRadius: '50%',
-        background: color,
-      }),
       panel: {
         padding: '28px 32px',
         maxWidth: '760px',
@@ -116,30 +116,28 @@ window.__ModuleLoader__.load({
           : state === 'error'
             ? 'var(--dsw-alias-state-error-primary)'
             : null
+      /* The dot lives inside the 16px viewBox: a positioned overlay outside the
+       * icon is clipped by the row. */
       return h(
-        'span',
-        { style: styles.glyph },
-        h(
-          'svg',
-          { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-          h('rect', {
-            x: 2.8,
-            y: 4.6,
-            width: 10.4,
-            height: 8.6,
-            rx: 1.6,
-            stroke: 'currentColor',
-            strokeWidth: 1.4,
-          }),
-          h('path', {
-            d: 'M8 1.4v5.4m-2.2-2.2L8 6.8l2.2-2.2',
-            stroke: 'currentColor',
-            strokeWidth: 1.4,
-            strokeLinecap: 'round',
-            strokeLinejoin: 'round',
-          }),
-        ),
-        color ? h('span', { style: styles.dot(color), 'aria-label': text('Restart pending', '待重启') }) : null,
+        'svg',
+        { width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+        h('rect', {
+          x: 2.8,
+          y: 4.6,
+          width: 10.4,
+          height: 8.6,
+          rx: 1.6,
+          stroke: 'currentColor',
+          strokeWidth: 1.4,
+        }),
+        h('path', {
+          d: 'M8 1.4v5.4m-2.2-2.2L8 6.8l2.2-2.2',
+          stroke: 'currentColor',
+          strokeWidth: 1.4,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+        color ? h('circle', { cx: 13.1, cy: 2.9, r: 2.5, fill: color }) : null,
       )
     }
 
@@ -203,7 +201,7 @@ window.__ModuleLoader__.load({
     }
 
     function Panel() {
-      const [entries, reload] = useEntries()
+      const [entries, reload] = useEntries(true)
 
       if (entries.length === 0) {
         return h('div', { style: styles.empty }, text('No pending installs.', '没有待安装项。'))
