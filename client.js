@@ -263,8 +263,8 @@ window.__ModuleLoader__.load({
           'p',
           { style: styles.subhead },
           text(
-            'These installs activate on the next DSH start.',
-            '这些安装会在下次启动 DSH 时生效。',
+            'These installs activate on the next host recomposition: a restart, or another plugin install/removal.',
+            '这些安装会在下次宿主重组时生效：重启，或安装/移除另一个插件。',
           ),
         ),
         h(

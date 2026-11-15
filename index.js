@@ -68,7 +68,8 @@ async function requireApproval(ctx, exec, toolName, reason, config) {
 }
 
 function renderInstall(value) {
-  return `Installed ${value.package.name}@${value.package.version} (${value.mode === 'new' ? 'new bundle' : 'update'}). ${value.nextStep}`
+  return `Installed ${value.package.name}@${value.package.version} (${value.mode === 'new' ? 'new bundle' : 'update'}). `
+    + 'It stays inactive until the host recomposes: a restart, or another plugin install/removal.'
 }
 
 function renderRevert(value) {
@@ -289,9 +290,9 @@ export function apply(ctx, rawConfig) {
       const installDefinition = {
         name: TOOL_INSTALL,
         description:
-          'Install a bundle but defer activation until the next DSH start. Use it when a plugin_manager install '
-          + 'would crash the running host — providing a service other plugins inject (sandbox, filesystem, web, LLM, '
-          + 'tools, session). Requires approval.',
+          'Install a bundle but defer activation until the next host recomposition (a restart, or another plugin '
+          + 'install/removal). Use it when a plugin_manager install would crash the running host — providing a service '
+          + 'other plugins inject (sandbox, filesystem, web, LLM, tools, session). Requires approval.',
         parameters: {
           type: 'object',
           properties: {
