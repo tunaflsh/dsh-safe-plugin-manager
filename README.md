@@ -1,7 +1,7 @@
 # dsh-safe-plugin-manager
 
 Two Agent tools (`safe_install`, `safe_cancel`) and a sidebar status row for DSH plugin installs that **need a restart** —
-a local tarball or package directory, an npm spec, or a GitHub repository.
+a local tarball or package directory, an npm spec, or a Git source.
 
 `plugin_manager` remains the normal path. This plugin covers the case where the
 new code or a new bundle must not be relied on until DSH restarts.
@@ -26,16 +26,18 @@ recomposition happens; a restart is all it needs. A **new** bundle does change
 the selection, so HMR may load it live — the card still asks for a restart
 because the installed module generation only becomes current then.
 
-## Sources
+## Target forms
 
-| `source` | `target` example |
+`safe_install` takes the same `target` forms as `plugin_manager install_bundle`; only `link:`, `portal:` and `workspace:` are refused.
+
+| Form | Example |
 |---|---|
-| `local` | `/home/me/artifacts/my-plugin-0.2.0.tgz` or `/home/me/src/my-plugin` |
-| `npm` | `my-plugin@0.2.0` |
-| `github` | `github:owner/repo#<full-sha>` or `https://github.com/owner/repo` |
+| local path | `/home/me/artifacts/my-plugin-0.2.0.tgz`, `/home/me/src/my-plugin`, `file:/…` |
+| registry | `my-plugin@0.2.0`, `@scope/my-plugin` |
+| git | `github:owner/repo#<sha>`, `git@github.com:o/r.git`, a GitHub/GitLab HTTPS repository URL |
+| tarball URL | `https://host/my-plugin-0.2.0.tgz` |
 
-`link:`/`portal:` sources are refused. Local paths must be absolute and inside
-`allowedRoots`.
+Local paths must be absolute and inside `allowedRoots`.
 
 ## Configuration
 
@@ -87,7 +89,7 @@ Restart DSH and refresh the page for the sidebar row.
 
 ```sh
 npm run check   # syntax
-npm test        # unit tests for source classification and plan decisions
+npm test        # unit tests for target parsing and manifest checks
 ```
 
 Layout: `index.js` (host plugin, tool, routes, startup verification), `client.js`

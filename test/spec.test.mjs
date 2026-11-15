@@ -1,41 +1,41 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import {
-  classifySource,
-  exportEntry,
-  installMode,
-  manifestProblems,
-} from '../lib/spec.js'
+import { exportEntry, installMode, manifestProblems, parseTarget } from '../lib/spec.js'
 
-test('local sources must be absolute and are saved as file: specs', () => {
-  assert.deepEqual(classifySource({ source: 'local', target: '/tmp/a-1.0.0.tgz' }), {
+test('an absolute path is local, with or without file:', () => {
+  assert.deepEqual(parseTarget('/tmp/a-1.0.0.tgz'), {
     kind: 'local',
-    input: '/tmp/a-1.0.0.tgz',
     spec: 'file:/tmp/a-1.0.0.tgz',
+    path: '/tmp/a-1.0.0.tgz',
   })
-  assert.throws(() => classifySource({ source: 'local', target: './a.tgz' }), /absolute path/)
-  assert.throws(() => classifySource({ source: 'local', target: 'link:/tmp/a' }), /out of scope/)
+  assert.equal(parseTarget('file:/tmp/pkg').path, '/tmp/pkg')
 })
 
-test('npm specs keep their range and reject other schemes', () => {
-  assert.equal(classifySource({ source: 'npm', target: 'my-plugin@1.2.3' }).spec, 'my-plugin@1.2.3')
-  assert.equal(classifySource({ source: 'npm', target: '@scope/my-plugin@^1' }).spec, '@scope/my-plugin@^1')
-  assert.throws(() => classifySource({ source: 'npm', target: 'github:o/r' }), /not a plain npm package spec/)
-  assert.throws(() => classifySource({ source: 'npm', target: 'file:/tmp/a.tgz' }), /not a plain npm package spec/)
+test('paths that cannot be resolved are refused', () => {
+  assert.throws(() => parseTarget('./a.tgz'), /absolute/)
+  assert.throws(() => parseTarget('file:relative.tgz'), /absolute/)
+  assert.throws(() => parseTarget('link:/tmp/a'), /refused/)
+  assert.throws(() => parseTarget('portal:/tmp/a'), /refused/)
+  assert.throws(() => parseTarget('workspace:*'), /refused/)
 })
 
-test('GitHub refs normalize to a pinned shorthand', () => {
-  assert.deepEqual(classifySource({ source: 'github', target: 'github:o/r#abcdef' }), {
-    kind: 'github',
-    input: 'github:o/r#abcdef',
-    spec: 'github:o/r#abcdef',
-  })
-  assert.equal(
-    classifySource({ source: 'github', target: 'https://github.com/o/r.git#abcdef' }).spec,
-    'github:o/r#abcdef',
-  )
-  assert.throws(() => classifySource({ source: 'github', target: 'bitbucket:o/r' }), /GitHub/)
+test('registry specs keep their name and range', () => {
+  assert.deepEqual(parseTarget('my-plugin@1.2.3'), { kind: 'registry', spec: 'my-plugin@1.2.3', name: 'my-plugin' })
+  assert.deepEqual(parseTarget('@scope/my-plugin'), { kind: 'registry', spec: '@scope/my-plugin', name: '@scope/my-plugin' })
+  assert.throws(() => parseTarget('bad name'), /registry accepts/)
+  assert.throws(() => parseTarget('pkg@'), /must not be empty/)
+})
+
+test('git forms are recognised', () => {
+  assert.equal(parseTarget('github:o/r#abcdef').kind, 'git')
+  assert.equal(parseTarget('git@github.com:o/r.git').kind, 'git')
+  assert.equal(parseTarget('https://github.com/o/r.git#abcdef').kind, 'git')
+})
+
+test('an https tarball is a tarball, any other https URL is refused', () => {
+  assert.equal(parseTarget('https://example.com/a-1.0.0.tgz').kind, 'tarball')
+  assert.throws(() => parseTarget('https://example.com/a.zip'), /Git repository or a tarball/)
 })
 
 test('a bundle manifest without problems passes', () => {
