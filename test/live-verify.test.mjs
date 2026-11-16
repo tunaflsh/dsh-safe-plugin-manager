@@ -186,3 +186,19 @@ test('pending host services fail verification even when the bundle row looks rig
   assert.ok(results[0].problems.some((problem) => problem.code === 'pending-services'))
   assert.equal((await queue(profile))[0].state, 'failed')
 })
+
+test('commit mode removes a confirmed entry instead of keeping it live', async (t) => {
+  const { profile, dir } = await makeProfile(t)
+  await addInstalledPackage(dir, NAME, VERSION)
+  await setQueue(profile, [entryFor('entry-1', NAME, VERSION)])
+  const { results } = await verify(profile, {
+    bundles: running,
+    startedBundles: [],
+    requireStarted: false,
+    only: ['entry-1'],
+    since: Date.now() + 1000,
+    commit: true,
+  })
+  assert.equal(results[0].state, 'verified')
+  assert.deepEqual(await queue(profile), [])
+})
