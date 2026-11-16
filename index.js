@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 import {
+  dropRemoved,
   fail,
   install,
   profileFromDir,
@@ -521,7 +522,15 @@ export function apply(ctx, rawConfig) {
       wrappers.removeBundle = (...args) => serialize(async () => {
         if (disposed) throw new Error('the safe plugin manager is disposed')
         await waitForActivation()
-        return previous.removeBundle.apply(raw, args)
+        const result = await previous.removeBundle.apply(raw, args)
+        try {
+          const bundles = await raw.listBundles()
+          await dropRemoved(profile, bundles)
+          broadcast()
+        } catch (error) {
+          managerCtx.logger?.warn?.(`dsh-safe-plugin-manager: removal cleanup failed: ${String(error?.message ?? error)}`)
+        }
+        return result
       })
       wrappers.setBundleEnabled = (...args) => serialize(async () => {
         if (disposed) throw new Error('the safe plugin manager is disposed')
