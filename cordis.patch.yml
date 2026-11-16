@@ -5,8 +5,9 @@
 #
 #   allowedRoots  absolute directories a local source may live under
 #                 (default: $HOME — tighten this to your artifact directory)
-#   runScripts    true runs package install scripts; default false keeps staging
-#                 free of unapproved code execution
+#   runScripts    true passes pnpm's --dangerously-allow-all-builds; default
+#                 false leaves build scripts to pnpm's allowBuilds policy, where
+#                 install_bundle's approvedBuilds persists per-package decisions
 #   installTimeoutMs default 240000
 #   activationTimeoutMs default 120000; on timeout the entry fails and the
 #   mutation gate stays closed until DSH restarts

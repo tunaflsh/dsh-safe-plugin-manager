@@ -77,7 +77,14 @@ Read-only rows: `Pending` or the verification/version error in red. No buttons, 
 - `link:` updates are refused.
 - Local targets resolve under `allowedRoots`.
 - `registry:` is forwarded to pnpm; `enabled: false` installs without selecting.
-- Build-script approvals are refused because the safe path cannot record them.
+- Build-script approvals mirror `@deepseek-ai/dsh-plugin-manager`:
+  `pendingBuilds` from a failed run is recorded in the profile's
+  `pnpm-workspace.yaml` `allowBuilds` mapping, `approvedBuilds` persists
+  `true` for the exact pending keys, and a stale name refuses the call. That
+  file is not rolled back with `package.json`/`pnpm-lock.yaml`, so a recorded
+  decision survives the failed run. The run leaves build decisions to pnpm's
+  `allowBuilds` policy (no `--ignore-scripts`); `runScripts: true` passes
+  pnpm's allow-all switch.
 
 ## Limitations
 
@@ -86,3 +93,6 @@ Read-only rows: `Pending` or the verification/version error in red. No buttons, 
 - A failed activation records `failed`; a timeout leaves the mutation queue
   closed until restart.
 - No revert; repair with `plugin_manager remove_bundle` or the profile by hand.
+- The approval writer edits a block-style `allowBuilds` mapping; flow-style
+  mappings other than `{}` and nested values are refused (the core uses the
+  `yaml` package, which this plugin cannot import).
