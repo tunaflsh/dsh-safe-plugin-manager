@@ -42,9 +42,22 @@ The panel has no buttons.
 Local paths must be absolute and inside `allowedRoots`.
 
 `registry:` is passed through to pnpm. `enabled: false` installs the package
-without selecting its bundle row. Build-script approvals are refused because
-the safe path cannot record them; use `config.runScripts` for a profile that
-trusts them.
+without selecting its bundle row.
+
+### Build-script approvals
+
+The patched path leaves dependency build scripts to pnpm's `allowBuilds`
+policy, exactly like `plugin_manager`. An unapproved build script fails the
+run under pnpm's `strictDepBuilds`, and the patched `install_bundle` returns a
+failed change whose `pendingBuilds` lists the exact `allowBuilds` keys. Ask the
+user, then retry the same install with `approvedBuilds: [names…]`; the approval
+is written to `pnpm-workspace.yaml` (`allowBuilds: <name>: true`) and the retry
+runs the now-approved scripts. A name that is no longer pending fails the call
+with `stale-approval` before pnpm runs.
+
+Once approved, the entry stays approved for later installs. `runScripts: true`
+remains the blanket opt-in: it passes pnpm's `--dangerously-allow-all-builds`,
+so every script runs without a per-package decision.
 
 ## Configuration
 
@@ -55,7 +68,7 @@ In the profile patch:
   config:
     allowedRoots:
       - /home/me/artifacts
-    runScripts: false        # true runs package install scripts
+    runScripts: false        # true passes pnpm's allow-all switch; approved builds run regardless
     installTimeoutMs: 240000
 ```
 
@@ -97,7 +110,13 @@ Restart DSH and refresh the page for the sidebar row.
   (`--force`), so a same-version rebuild is picked up; ordinary updates skip the
   force.
 - A legacy queued record is inert; the current path does not create new ones.
-- Install scripts are skipped unless `runScripts: true`.
+- Install scripts follow pnpm 11's `allowBuilds` policy: an unapproved script
+  makes the install fail and is reported in `pendingBuilds`; approve it with
+  `approvedBuilds`, or set `runScripts: true` to allow every script. This
+  replaces the older blanket `--ignore-scripts` default.
+- Build approvals are read from and written to a block-style `allowBuilds`
+  mapping in `pnpm-workspace.yaml`; a flow-style mapping other than `{}` is
+  refused rather than rewritten.
 - No registry version listing, no enable/disable — use `plugin_manager`.
 - It does not restart DSH or write session data.
 
