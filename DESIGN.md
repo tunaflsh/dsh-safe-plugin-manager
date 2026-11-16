@@ -61,13 +61,13 @@ plugin_manager install_bundle
   → failed / stale (visible until repaired)
 ```
 
-`pending` is legacy data from older versions; the current path does not create
-it.
+`pending` is legacy data from older versions and is dropped at startup; the
+current path does not create it.
 
 ## Panel
 
-Read-only rows: `Queued`, `Staged`, `Live`, or the verification/version error in
-red. No buttons, no POST routes. SSE refreshes the list after an activation.
+Read-only rows: `Awaiting activation`, `Live`, `Installed (disabled)`, or the
+verification/version error in red. No buttons, no POST routes. SSE refreshes the list after an activation.
 
 ## Safety properties
 

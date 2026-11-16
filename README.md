@@ -25,8 +25,8 @@ This is not a separate install tool any more. Agents keep calling
    are intentionally left unselected; failure stays visible; a moved installed
    version becomes `stale`.
 
-Queued entries are only legacy records from older versions; the current path
-does not queue. The panel has no buttons.
+Legacy queued records are dropped at startup; the current path does not queue.
+The panel has no buttons.
 
 ## Target forms
 
@@ -65,8 +65,8 @@ live in.
 
 ## The sidebar entry
 
-A **Pending installs** row carries a dot while anything is queued, installed,
-staged, failed or stale. The panel is display-only.
+A **Pending installs** row carries a dot while anything is installed, awaiting
+activation, live, failed or stale. The panel is display-only.
 
 - `pending` — **Queued**; legacy record, nothing written.
 - `restart-required` — **Staged**; the profile is written and the recomposition
