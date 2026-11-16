@@ -230,9 +230,9 @@ window.__ModuleLoader__.load({
           'p',
           { style: styles.subhead },
           text(
-            'plugin_manager installs are staged through the safe path: the profile is written, then DSH recomposes '
-              + 'outside the tool call. This panel is read-only.',
-            'plugin_manager 的安装会走安全路径：先写入 profile，再由 DSH 在工具调用之外重组。此面板只显示状态。',
+            'plugin_manager installs activate automatically — a restart is rarely needed. If an entry stays Pending, '
+              + 'restarting DSH will apply it. This panel is read-only.',
+            'plugin_manager 安装会自动生效，通常无需重启；若条目一直待生效，重启 DSH 必定生效。此面板只读。',
           ),
         ),
         entries.length === 0
