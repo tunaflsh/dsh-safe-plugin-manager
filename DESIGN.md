@@ -54,20 +54,18 @@ that fallback a successfully reloaded provider would stay `Staged` forever.
 
 ```
 plugin_manager install_bundle
-  → installed
+  → selecting   (internal; no bundle row)
   → restart-required (select inside HMR's exclusive slot)
-  → live        (fresh modules; committed at next start)
-  → verified    (next start, removed)
+  → verified    (confirmed; removed from the panel)
   → failed / stale (visible until repaired)
 ```
 
-`pending` is legacy data from older versions and is dropped at startup; the
-current path does not create it.
+`pending` is legacy data from older versions and is dropped at startup. The
+internal `selecting` state is never shown; a confirmed install leaves the panel.
 
 ## Panel
 
-Read-only rows: `Pending`, `Installed`, `Installed (disabled)`, or the
-verification/version error in red. No buttons, no POST routes. SSE refreshes the list after an activation.
+Read-only rows: `Pending` or the verification/version error in red. No buttons, no POST routes. SSE refreshes the list after an activation.
 
 ## Safety properties
 

@@ -16,6 +16,7 @@ import path from 'node:path'
 import {
   dropRemoved,
   fail,
+  forget,
   install,
   profileFromDir,
   selectUnlocked,
@@ -263,6 +264,7 @@ export function apply(ctx, rawConfig) {
         since: Date.now() + 1,
         only: confirmed,
         actor: { source: 'live' },
+        commit: true,
       })
       if (results.some((result) => result.state === 'verified')) broadcast()
       return true
@@ -506,7 +508,11 @@ export function apply(ctx, rawConfig) {
           select: false,
           timeoutMs: config.installTimeoutMs,
         })
-        if (enabled) activate(result.id)
+        if (enabled) {
+          activate(result.id)
+        } else {
+          await forget(profile, result.id)
+        }
         ctx.emit?.('plugin-manager/changed', { reason: 'install' })
         return {
           stage: 'install',

@@ -79,7 +79,7 @@ window.__ModuleLoader__.load({
 
     const dotState = (entries) => {
       if (entries.some((entry) => entry.state === 'failed' || entry.state === 'stale')) return 'error'
-      if (entries.some((entry) => entry.state === 'restart-required' || entry.state === 'installed')) return 'warn'
+      if (entries.some((entry) => entry.state === 'restart-required')) return 'warn'
       return null
     }
 
