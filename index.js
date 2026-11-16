@@ -278,6 +278,7 @@ export function apply(ctx, rawConfig) {
       const timer = setTimeout(async () => {
         try {
           const bundles = await managerCtx.pluginManager.listBundles().catch(() => undefined)
+          await dropRemoved(profile, bundles).catch(() => {})
           const pending = await pendingLoaderTasks(ctx)
           await verify(profile, {
             bundles,
