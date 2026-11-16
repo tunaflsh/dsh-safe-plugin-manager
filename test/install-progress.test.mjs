@@ -163,11 +163,12 @@ test('an install streams pnpm output and announces installing then applying', as
   const waiting = h.manager.waitForInstall(requestId)
   assert.equal(typeof waiting?.then, 'function')
   const result = await resultPromise
-  assert.equal(result.application, 'restart-required')
+  assert.equal(result.application, 'applied')
+  assert.equal(result.pending, true)
   assert.equal(result.bundle, 'dsh-progress-demo')
 
   const settled = await waiting
-  assert.equal(settled.application, 'restart-required')
+  assert.equal(settled.application, 'applied')
   assert.equal(settled.bundle, 'dsh-progress-demo')
 
   assert.deepEqual(h.states().map((state) => state.phase), ['installing', 'applying'])
@@ -254,7 +255,8 @@ test('cancelInstall is too late once the bundle is applying', async (t) => {
   const h = await harness(t, { slowMs: 0 })
   const requestId = 'request-applying'
   const result = await h.manager.installBundle(`file:${h.bundle}`, { requestId })
-  assert.equal(result.application, 'restart-required')
+  assert.equal(result.application, 'applied')
+  assert.equal(result.pending, true)
   const cancellation = await h.manager.cancelInstall(requestId)
   assert.deepEqual(cancellation, { status: 'too-late' })
   await until(() => h.manager.waitForInstall(requestId) === null)
