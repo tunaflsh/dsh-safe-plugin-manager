@@ -224,7 +224,7 @@ test('the patched installBundle surfaces pendingBuilds and accepts approvedBuild
   assert.match(await readFile(path.join(dir, 'pnpm-workspace.yaml'), 'utf8'), /dsh-build-demo: set this to true or false/)
 
   const second = await manager.installBundle(spec, { approvedBuilds: ['dsh-build-demo'] })
-  assert.equal(second.application, 'restart-required')
+  assert.equal(second.application, 'applied')
   assert.deepEqual(second.approvedBuilds, ['dsh-build-demo'])
   assert.equal(second.bundle, 'dsh-build-demo')
   assert.equal(second.changed, true)
@@ -270,7 +270,7 @@ test('a persisted approval lets a later install run without approvedBuilds', asy
 
   const bundle = await makeBundle(t, 'dsh-build-other')
   const result = await manager.installBundle(`file:${bundle}`)
-  assert.equal(result.application, 'restart-required')
+  assert.equal(result.application, 'applied')
   const argv = JSON.parse(await readFile(path.join(dir, 'pm-argv.json'), 'utf8'))
   assert.ok(!argv.includes('--ignore-scripts'))
 })
