@@ -24,7 +24,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "check": "node --check index.js && node --check client.js && node --check lib/paths.js && node --check lib/spec.js && node --check lib/build-approval.js && node --check lib/compat.js && node --check lib/installer.js",
+    "check": "node --check index.js && node --check client.js && node --check lib/paths.js && node --check lib/spec.js && node --check lib/build-approval.js && node --check lib/compat.js && node --check lib/installer.js && node --check lib/git-check.js",
     "test": "node --test test/"
   },
   "dsh": {
