@@ -89,7 +89,6 @@ Read-only rows: `Pending` or the verification/version error in red. No buttons, 
 ## Limitations
 
 - The service patch is DSH-internal and can break on upgrade.
-- `install_bundle` no longer emits the manager's install-progress events.
 - A failed activation records `failed`; a timeout leaves the mutation queue
   closed until restart.
 - No revert; repair with `plugin_manager remove_bundle` or the profile by hand.
