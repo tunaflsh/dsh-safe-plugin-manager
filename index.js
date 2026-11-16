@@ -284,6 +284,21 @@ export function apply(ctx, rawConfig) {
     }
   }
 
+  /* Model-facing note: this install path is automatic and differs from core. */
+  ctx.inject(['systemPrompt'], (promptCtx) => {
+    promptCtx.effect(() => promptCtx.systemPrompt.section({
+      name: 'dsh-safe-plugin-manager:install-notes',
+      order: 550,
+      text: [
+        'plugin_manager install_bundle uses the safe install path.',
+        'Activation is automatic and continues in the background; a result marked pending is not a request to reinstall.',
+        'Installing a bundle that is already installed updates it.',
+        'If pendingBuilds is reported, ask the user, then retry with those exact approvedBuilds keys.',
+        'If a row stays Pending, restart DSH.',
+      ].join(' '),
+    }), 'dsh-safe-plugin-manager: install notes')
+  })
+
   /* Verify installed entries once the composition has settled. */
   ctx.inject(['pluginManager'], (managerCtx) => {
     managerCtx.effect(() => {
@@ -704,7 +719,13 @@ export function apply(ctx, rawConfig) {
             target: result.package?.name ?? spec,
             enabled,
             changed: true,
-            application: enabled ? 'restart-required' : 'applied',
+            application: 'applied',
+            ...(enabled
+              ? {
+                  pending: true,
+                  nextStep: 'Activation continues in the background; check Pending installs. Do not reinstall.',
+                }
+              : {}),
             bundle: result.package?.name,
             version: result.package?.version,
             warnings: [],
