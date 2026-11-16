@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { drop, profileFromDir, queue, verify } from '../lib/installer.js'
+import { drop, dropRemoved, profileFromDir, queue, readStore, verify } from '../lib/installer.js'
 
 async function makeProfile(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-queue-'))
@@ -144,4 +144,20 @@ test('queued entries say whether they are new or an update', async (t) => {
   const update = await queue(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
   const after = JSON.parse(await readFile(path.join(dir, '.safe-install', 'pending.json'), 'utf8'))
   assert.equal(after.entries.find((candidate) => candidate.id === update.id).mode, 'update')
+})
+
+test('removal drops installed and live records whose bundle is gone', async (t) => {
+  const { profile, dir } = await makeProfile(t)
+  const bundle = await makeBundle(t)
+  const queued = await queue(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  await writeFile(path.join(dir, '.safe-install', 'pending.json'), JSON.stringify({
+    schema: 3,
+    entries: [
+      { ...queued, id: 'live', state: 'live', appliedAt: new Date().toISOString(), package: { name: 'dsh-queue-demo', version: '1.0.0' } },
+      { ...queued, id: 'installed', state: 'installed', appliedAt: new Date().toISOString(), package: { name: 'dsh-queue-demo', version: '1.0.0' } },
+    ],
+  }))
+  const result = await dropRemoved(profile, [])
+  assert.deepEqual(result.dropped.map((entry) => entry.id).sort(), ['installed', 'live'])
+  assert.deepEqual((await readStore(profile)).entries, [])
 })
