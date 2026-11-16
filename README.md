@@ -65,8 +65,8 @@ live in.
 
 ## The sidebar entry
 
-A **Pending installs** row carries a dot while anything is installed, awaiting
-activation, live, failed or stale. The panel is display-only.
+A **Pending installs** row carries a dot while anything is pending, installed
+but disabled, failed or stale. The panel is display-only.
 
 - `pending` — **Queued**; legacy record, nothing written.
 - `restart-required` — **Staged**; the profile is written and the recomposition
