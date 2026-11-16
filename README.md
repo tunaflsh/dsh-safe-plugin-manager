@@ -10,19 +10,19 @@ This is not a separate install tool any more. Agents keep calling
 ## How it works
 
 1. `plugin_manager install_bundle` is routed through this plugin's installer:
-   the package manager runs and the dependency is saved; the entry becomes
-   `installed` without a bundle row.
+   the package manager runs and the dependency is saved. No bundle row is added
+   yet; the internal record is not shown.
 2. The tool call returns. A host-side task then takes the profile lock, appends
    the bundle row, and runs `hmr.reconcileProfile()` outside the call, so a
    provider swap cannot deadlock against the install call.
 3. Mutating `plugin_manager` calls (`install_bundle`, `remove_bundle`,
    `set_bundle`, `set_plugin`, `set_version_exemption`, `updateBundle`) are
    serialized behind that activation.
-4. After the recomposition, the panel promotes entries to **Live** when HMR
-   reports their loaded modules fresh. A patch-only bundle such as
-   `@morlay/sandbox-profile` is confirmed through its dependency modules.
-5. The next start verifies pending entries. A confirmed install is removed from
-the panel; failure stays visible; a moved installed version becomes `stale`.
+4. After the recomposition, HMR freshness confirms the install — directly or,
+   for a patch-only bundle such as `@morlay/sandbox-profile`, through its
+   dependency modules. A confirmed install is removed from the panel.
+5. The next start verifies anything still pending. Failure stays visible; a
+   moved installed version becomes `stale`.
 
 Legacy queued records are dropped at startup; the current path does not queue.
 The panel has no buttons.
@@ -67,20 +67,14 @@ live in.
 A **Pending installs** row carries a dot only while something is pending, failed
 or stale. The panel is display-only.
 
-- `pending` — **Queued**; legacy record, nothing written.
-- `restart-required` — **Staged**; the profile is written and the recomposition
-  has not confirmed the running code yet. Restart DSH if it stays here.
-- `live` — **Live**: HMR confirmed the loaded module, directly or through a
-  patch-only bundle's dependencies.
+- `restart-required` — **Pending**; the profile is written and the recomposition
+  has not confirmed it yet. Restart DSH if it stays here.
 - `failed` — the verification error in red.
-- `installed` — **Installed (not selected)**; the package is present but its
-  bundle row has not been selected yet.
 - `stale` — the version-mismatch error in red.
 
-“Live” means the module reloaded with no load error and the host kept
-answering; it is not a guarantee that an in-flight call survived the
-recomposition or that the installed code behaves correctly. If activation
-stays stuck for longer than `activationTimeoutMs`, the entry fails and the
+A confirmed install leaves the panel immediately. A disabled install
+(`enabled: false`) installs without a bundle row and leaves no record. If an
+activation stays stuck past `activationTimeoutMs`, the row fails and the
 profile’s mutating manager calls stay closed until DSH restarts.
 
 ## Install this plugin

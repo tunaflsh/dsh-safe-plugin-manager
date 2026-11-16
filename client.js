@@ -176,16 +176,7 @@ window.__ModuleLoader__.load({
       const label = entry.name
         ? `${entry.name}${entry.version ? `@${entry.version}` : ''}`
         : entry.target ?? 'install'
-      const status =
-        entry.state === 'pending'
-          ? text('Queued', '已排队')
-          : entry.state === 'installed'
-            ? text('Installed (not selected)', '已安装（未启用）')
-            : entry.state === 'restart-required'
-            ? text('Staged', '已暂存')
-            : entry.state === 'live'
-              ? text('Live', '已生效')
-              : null
+      const status = entry.state === 'restart-required' ? text('Pending', '待生效') : null
       const problem =
         entry.state === 'failed' || entry.state === 'stale'
           ? messages.join('; ') || text('verification failed', '校验失败')

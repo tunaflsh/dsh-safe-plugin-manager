@@ -29,7 +29,6 @@ Display-only rows:
 - `Pending` — profile written; recomposition not confirmed.
 - A confirmed install leaves the panel; a disabled install (`enabled:false`)
   leaves no record.
-- `Live` — loaded modules are fresh.
 - red error — `failed` or version-mismatch `stale`.
 
 No buttons; no POST routes.

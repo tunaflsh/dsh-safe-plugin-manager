@@ -41,14 +41,14 @@ There are no Agent tools and no panel actions.
 4. `installBundle`, `removeBundle`, `setBundleEnabled`, `setPluginEnabled`,
    `setVersionExemption` and `updateBundle` share one mutation queue; inner
    `updateBundle` calls re-enter through AsyncLocalStorage.
-5. After reconciliation, `refreshLive()` promotes entries whose loaded modules
-   HMR reports fresh. An activation that exceeds `activationTimeoutMs` records
+5. After reconciliation, `refreshLive()` confirms entries whose loaded modules
+   HMR reports fresh and removes the confirmed records. An activation that exceeds `activationTimeoutMs` records
    `failed` but keeps the mutation queue closed until DSH restarts.
 
 A patch-only bundle such as `@morlay/sandbox-profile` has no module of its own; its
-provider code is in a dependency such as `@morlay/dsh-sandbox-local`. Live
-confirmation therefore falls back to the bundle's dependency modules. Without
-that fallback a successfully reloaded provider would stay `Staged` forever.
+provider code is in a dependency such as `@morlay/dsh-sandbox-local`. Confirmation
+therefore falls back to the bundle's dependency modules. Without that fallback a
+successfully reloaded provider would stay pending forever.
 
 ## States
 
