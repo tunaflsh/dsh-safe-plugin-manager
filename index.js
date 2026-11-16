@@ -9,6 +9,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
  * @module dsh-safe-plugin-manager
  */
 
+import { randomUUID } from 'node:crypto'
 import { readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
@@ -29,6 +30,7 @@ import {
 } from './lib/installer.js'
 import { acquireLock } from './lib/paths.js'
 import { isBuildBlocked } from './lib/build-approval.js'
+import { checkGithubConnection, githubRepositoryOf } from './lib/git-check.js'
 
 export const name = 'dsh-safe-plugin-manager'
 
@@ -49,6 +51,10 @@ function normalizeConfig(raw) {
     runScripts: config.runScripts === true,
     installTimeoutMs: Number.isInteger(config.installTimeoutMs) ? config.installTimeoutMs : 240_000,
     activationTimeoutMs: Number.isInteger(config.activationTimeoutMs) ? config.activationTimeoutMs : 120_000,
+    /* Core's default and floor for the pre-install GitHub connection check. */
+    githubConnectionTimeoutMs: Number.isInteger(config.githubConnectionTimeoutMs) && config.githubConnectionTimeoutMs >= 1_000
+      ? config.githubConnectionTimeoutMs
+      : 5_000,
   }
 }
 
@@ -541,8 +547,13 @@ export function apply(ctx, rawConfig) {
           /* a subscriber must not break the install */
         }
       }
-      const announce = (requestId, phase) => {
-        if (requestId !== undefined) emitEvent('plugin-manager/install-state', { requestId, phase })
+      const announce = (requestId, phase, attempt) => {
+        if (requestId === undefined) return
+        emitEvent('plugin-manager/install-state', {
+          requestId,
+          phase,
+          ...(attempt === undefined ? {} : { attempt }),
+        })
       }
       const emitLog = (requestId, chunk) => {
         emitEvent('plugin-manager/install-log', requestId === undefined ? chunk : { requestId, ...chunk })
@@ -563,6 +574,37 @@ export function apply(ctx, rawConfig) {
         warnings: [],
         ...(packageResult === undefined ? {} : { packageResult }),
       })
+      const failedResult = ({ target, enabled, changed = false, packageResult, extra = {} }) => {
+        emitEvent('plugin-manager/changed', { reason: 'install' })
+        return {
+          stage: 'install',
+          target,
+          enabled,
+          changed,
+          application: 'failed',
+          warnings: [],
+          ...(packageResult === undefined ? {} : { packageResult }),
+          ...extra,
+        }
+      }
+      /* Core announces the registry each attempt asks. The safe path asks
+       * exactly one: the caller's registry, or pnpm's own when none is named.
+       * A named registry is normalized as core does; without one the host's
+       * configured first registry is unknown here, so the attempt is omitted
+       * rather than claimed as pnpm's own. */
+      const attemptOf = (registry) => {
+        if (registry === null) return { registry: null, index: 1, total: 1 }
+        if (typeof registry !== 'string' || registry === '') return undefined
+        let url
+        try {
+          url = new URL(registry)
+        } catch {
+          return undefined
+        }
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined
+        if (!url.pathname.endsWith('/')) url.pathname += '/'
+        return { registry: url.href, index: 1, total: 1 }
+      }
 
       wrappers.installBundle = (spec, options = {}) => {
         const requestId = options.requestId === undefined ? undefined : String(options.requestId)
@@ -596,6 +638,50 @@ export function apply(ctx, rawConfig) {
             throw new Error('approvedBuilds must be an array of package names')
           }
           if (control?.abort.signal.aborted) return finishCancelled()
+          /* Core checks a GitHub repository before pnpm starts and stops only
+           * on a network failure or the deadline; the check is then the
+           * installation's only install-log run, as it is in core. A stop
+           * during the check is a cancellation, not a failure. */
+          const github = githubRepositoryOf(spec)
+          if (github !== undefined) {
+            const failure = await checkGithubConnection(github.repository, {
+              cwd: profile.dir,
+              env: profile.packageManager?.env,
+              host: github.host,
+              timeoutMs: config.githubConnectionTimeoutMs,
+              signal: control?.abort.signal,
+            })
+            if (control?.abort.signal.aborted) return finishCancelled()
+            if (failure !== undefined && (failure.kind === 'network' || failure.kind === 'timeout')) {
+              if (requestId !== undefined) {
+                emitLog(requestId, {
+                  jobId: randomUUID(),
+                  argv: failure.argv,
+                  cwd: profile.dir,
+                  stream: 'stderr',
+                  text: failure.output,
+                  exitCode: failure.timedOut === true ? null : failure.exitCode,
+                })
+              }
+              return failedResult({
+                target: spec,
+                enabled: options.enabled !== false,
+                packageResult: {
+                  exitCode: failure.exitCode,
+                  output: failure.output,
+                  truncated: failure.truncated,
+                  logPath: '',
+                  kind: failure.kind,
+                  ...(failure.timedOut === true ? { timedOut: true } : {}),
+                },
+                extra: {
+                  error: { code: 'operation-error', diagnostic: failure.output },
+                  /* Core names the host a git spec is fetched from; no registry stands in for it. */
+                  failedAt: 'spec-host',
+                },
+              })
+            }
+          }
           const restorable = control === undefined
             ? undefined
             : await readRestorableProfileFiles(profile).catch(() => undefined)
@@ -625,18 +711,12 @@ export function apply(ctx, rawConfig) {
               if (restorable !== undefined) await restoreRestorableProfileFiles(profile, restorable).catch(() => {})
               return finishCancelled(error?.packageResult)
             }
-            const failed = (extra) => {
-              emitEvent('plugin-manager/changed', { reason: 'install' })
-              return {
-                stage: 'install',
-                target: spec,
-                enabled: options.enabled !== false,
-                changed: error.buildPolicyChanged === true,
-                application: 'failed',
-                warnings: [],
-                ...extra,
-              }
-            }
+            const failed = (extra) => failedResult({
+              target: spec,
+              enabled: options.enabled !== false,
+              changed: error.buildPolicyChanged === true,
+              extra,
+            })
             if (error?.code === 'stale-approval') {
               return failed({ error: { code: 'stale-approval', diagnostic: String(error?.message ?? error) } })
             }
@@ -676,7 +756,15 @@ export function apply(ctx, rawConfig) {
                 ...(approvedBuilds === undefined ? {} : { approvedBuilds }),
               })
             }
-            throw error
+            /* Core folds every operation failure into the change result it
+             * reports. A request id sees the same failed result through its
+             * install call and through `waitForInstall`; without one the call
+             * keeps throwing, as the tool path always has. */
+            if (control === undefined) throw error
+            return failed({
+              error: { code: 'operation-error', diagnostic: String(error?.message ?? error) },
+              ...(error?.packageResult === undefined ? {} : { packageResult: error.packageResult }),
+            })
           }
           if (control?.abort.signal.aborted) {
             if (restorable !== undefined) await restoreRestorableProfileFiles(profile, restorable).catch(() => {})
@@ -743,12 +831,27 @@ export function apply(ctx, rawConfig) {
           return body()
         })()
         controls.set(requestId, control)
-        const guarded = task.finally(() => {
+        /* An active request outlives a failed call the way core's does: the
+         * failed ChangeResult is what its install call and `waitForInstall`
+         * both observe, and the request is dropped once that result is
+         * settled. Cancellation is already folded into the cancelled result
+         * by the body, so the failure mapping below is never a stop. */
+        const outcome = task.then(
+          (value) => value,
+          (error) => (control.abort.signal.aborted ? finishCancelled() : failedResult({
+            target: spec,
+            enabled: options.enabled !== false,
+            extra: {
+              error: { code: 'operation-error', diagnostic: String(error?.message ?? error) },
+              ...(error?.packageResult === undefined ? {} : { packageResult: error.packageResult }),
+            },
+          })),
+        )
+        control.result = outcome
+        announce(requestId, 'installing', attemptOf(options.registry))
+        return outcome.finally(() => {
           if (control.deferCleanup !== true && controls.get(requestId) === control) controls.delete(requestId)
         })
-        control.result = guarded.then((value) => value, () => null)
-        announce(requestId, 'installing')
-        return guarded
       }
       wrappers.waitForInstall = (requestId) => {
         const control = controls.get(String(requestId))
