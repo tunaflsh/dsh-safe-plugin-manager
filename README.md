@@ -59,6 +59,24 @@ Once approved, the entry stays approved for later installs. `runScripts: true`
 remains the blanket opt-in: it passes pnpm's `--dangerously-allow-all-builds`,
 so every script runs without a per-package decision.
 
+### DSH version compatibility
+
+The patched path enforces the host's own plugin/runtime policy before it runs
+the package manager. It resolves `@deepseek-ai/dsh-app-boot` from the running
+app (the profile's install anchor, then the process entry and app path), reads
+the target's `package.json` (a directory or a local `.tgz`), and refuses a
+non-exempt unmet `engines.dsh` requirement — or, when `engines.dsh` is absent,
+an unmet `@deepseek-ai/dsh`/`@deepseek-ai/dsh-*` peer — with core's
+`incompatible-version` code and its `error.incompatible` details. Registry and
+Git targets are checked after `pnpm add` against the installed manifest. The
+profile's exact-version exemptions
+(`compatibility.json` in the profile directory) are honoured exactly as core
+reads them; grant one with `plugin_manager`'s `set_version_exemption` action.
+
+If the host module cannot be resolved, the check is skipped and the successful
+change reports a warning instead: the safe path never invents a stricter
+policy than the app it runs in.
+
 ### Progress and cancellation
 
 When the caller supplies `requestId`, the patched install emits
