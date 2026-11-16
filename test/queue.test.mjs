@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
-import { drop, dropRemoved, profileFromDir, queue, readStore, verify } from '../lib/installer.js'
+import { clearFailures, drop, dropRemoved, profileFromDir, queue, readStore, recordFailure, verify } from '../lib/installer.js'
 
 async function makeProfile(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-queue-'))
@@ -176,4 +176,14 @@ test('dropRemoved keeps records while the bundle is still installed', async (t) 
   const result = await dropRemoved(profile, [{ name: 'dsh-queue-demo', installed: true, enabled: true }])
   assert.deepEqual(result.dropped, [])
   assert.equal((await readStore(profile)).entries[0].state, 'failed')
+})
+
+test('a failed attempt is visible and cleared by a successful retry', async (t) => {
+  const { profile } = await makeProfile(t)
+  const bundle = await makeBundle(t)
+  const id = await recordFailure(profile, { target: bundle, reason: 'build approval required' }, 'build scripts blocked', { allowedRoots: [os.tmpdir()] })
+  const failed = (await readStore(profile)).entries.find((entry) => entry.id === id)
+  assert.equal(failed.state, 'failed')
+  await clearFailures(profile, 'dsh-queue-demo')
+  assert.deepEqual((await readStore(profile)).entries, [])
 })

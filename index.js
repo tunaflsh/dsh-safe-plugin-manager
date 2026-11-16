@@ -20,6 +20,8 @@ import {
   install,
   profileFromDir,
   readRestorableProfileFiles,
+  recordFailure,
+  clearFailures,
   restoreRestorableProfileFiles,
   selectUnlocked,
   status,
@@ -621,6 +623,17 @@ export function apply(ctx, rawConfig) {
             }
             if (Array.isArray(error?.pendingBuilds)) {
               const output = typeof error.output === 'string' ? error.output : ''
+              try {
+                await recordFailure(
+                  profile,
+                  { target: spec, reason: 'build approval required' },
+                  `build scripts blocked: ${error.pendingBuilds.join(', ')}`,
+                  { allowedRoots: config.allowedRoots },
+                )
+                emitEvent('plugin-manager/changed', { reason: 'install' })
+              } catch {
+                /* a failed record is useful, not required */
+              }
               return failed({
                 error: { code: 'operation-error', diagnostic: String(error?.message ?? error) },
                 packageResult: {
@@ -653,6 +666,11 @@ export function apply(ctx, rawConfig) {
               /* the entry may already be gone */
             }
             return finishCancelled()
+          }
+          try {
+            await clearFailures(profile, result.package?.name)
+          } catch {
+            /* a stale failed row is cosmetic */
           }
           /* pnpm has exited and the files are written: core refuses a stop from this point on. */
           if (control !== undefined) control.phase = 'applying'
