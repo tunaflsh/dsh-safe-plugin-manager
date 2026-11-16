@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -50,6 +51,31 @@ process.stdout.write('added ' + manifest.name + '\\n')
   return script
 }
 
+/**
+ * A stand-in for `git`: it records its command line, prints the configured
+ * failure text on stderr, optionally waits, then exits with the configured
+ * status. Prepending its directory to PATH is the only way to make the check's
+ * `git ls-remote` find it, and the test restores PATH afterwards.
+ */
+async function fakeGit(t, { exitCode = 1, stderr = '', sleepMs = 0 } = {}) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-progress-git-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const argvLog = path.join(dir, 'git-argv.log')
+  const script = path.join(dir, 'git')
+  const lines = ['#!/bin/sh', `printf '%s\\n' "$*" >> "$FAKE_GIT_LOG"`]
+  if (sleepMs > 0) lines.push(`sleep ${Math.ceil(sleepMs / 1000)}`)
+  if (stderr !== '') lines.push(`printf '%s' "$FAKE_GIT_STDERR" >&2`)
+  lines.push(`exit ${exitCode}`)
+  await writeFile(script, `${lines.join('\n')}\n`)
+  await chmod(script, 0o755)
+  const previousPath = process.env.PATH
+  process.env.PATH = `${dir}${path.delimiter}${previousPath ?? ''}`
+  t.after(() => {
+    process.env.PATH = previousPath
+  })
+  return { dir, argvLog, env: { FAKE_GIT_LOG: argvLog, FAKE_GIT_STDERR: stderr } }
+}
+
 async function makeBundle(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-progress-bundle-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -84,7 +110,7 @@ function traceable(raw) {
   return proxy
 }
 
-async function harness(t, { slowMs = 0, activationTimeoutMs = 5_000 } = {}) {
+async function harness(t, { slowMs = 0, activationTimeoutMs = 5_000, pmEnv = {}, config = {} } = {}) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-progress-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const profileDir = path.join(dir, 'profile')
@@ -124,7 +150,7 @@ async function harness(t, { slowMs = 0, activationTimeoutMs = 5_000 } = {}) {
       packageManager: {
         command: process.execPath,
         args: [pmScript],
-        env: { FAKE_SLOW_MS: String(slowMs) },
+        env: { FAKE_SLOW_MS: String(slowMs), ...pmEnv },
       },
     },
     inject(names, callback) {
@@ -139,7 +165,7 @@ async function harness(t, { slowMs = 0, activationTimeoutMs = 5_000 } = {}) {
     },
     logger: { warn() {} },
   }
-  apply(ctx, { allowedRoots: [os.tmpdir()], activationTimeoutMs })
+  apply(ctx, { allowedRoots: [os.tmpdir()], activationTimeoutMs, ...config })
   t.after(() => {
     for (const dispose of [...disposers].reverse()) dispose?.()
   })
@@ -173,6 +199,8 @@ test('an install streams pnpm output and announces installing then applying', as
 
   assert.deepEqual(h.states().map((state) => state.phase), ['installing', 'applying'])
   assert.ok(h.states().every((state) => state.requestId === requestId))
+  /* No registry was chosen, so no attempt is claimed. */
+  assert.equal(h.states()[0].attempt, undefined)
 
   const logs = h.logs()
   assert.ok(logs.length > 0)
@@ -290,4 +318,119 @@ test('a stage whose signal is already aborted restores the profile and leaves th
   assert.equal(await readFile(path.join(dir, 'package.json'), 'utf8'), initial)
   const store = await readStore(profile)
   assert.equal(store.entries[0].state, 'pending')
+})
+
+test('installing names the one registry attempt when the caller chose one', async (t) => {
+  const h = await harness(t, { slowMs: 0 })
+  const requestId = 'request-attempt'
+  const result = await h.manager.installBundle(`file:${h.bundle}`, {
+    requestId,
+    registry: 'https://Registry.Example.com/mirror',
+  })
+  assert.equal(result.application, 'applied')
+  assert.deepEqual(h.states(), [
+    {
+      requestId,
+      phase: 'installing',
+      /* Core announces a normalized registry; the safe path asks this one registry once. */
+      attempt: { registry: 'https://registry.example.com/mirror/', index: 1, total: 1 },
+    },
+    { requestId, phase: 'applying' },
+  ])
+  await until(() => h.manager.waitForInstall(requestId) === null)
+})
+
+test('waitForInstall resolves the failed result of a non-cancellation failure', async (t) => {
+  const h = await harness(t, { slowMs: 0 })
+  const requestId = 'request-failed'
+  const spec = `file:${path.join(h.dir, 'missing-bundle')}`
+  const call = h.manager.installBundle(spec, { requestId })
+  /* The control is registered synchronously, so this sees the active request. */
+  const waiting = h.manager.waitForInstall(requestId)
+  assert.equal(typeof waiting?.then, 'function')
+
+  const [result, recovered] = await Promise.all([call, waiting])
+  assert.equal(result.application, 'failed')
+  assert.equal(result.stage, 'install')
+  assert.equal(result.target, spec)
+  assert.equal(result.changed, false)
+  assert.equal(result.error.code, 'operation-error')
+  assert.match(result.error.diagnostic, /does not exist/)
+  /* The active request reports the same failed change result the call returns. */
+  assert.equal(recovered, result)
+  /* The result is visible for the active request, which is dropped once it settles. */
+  assert.equal(await h.manager.waitForInstall(requestId), null)
+  assert.deepEqual(h.states().map((state) => state.phase), ['installing'])
+  assert.equal(await readFile(path.join(h.profileDir, 'package.json'), 'utf8'), h.initialManifest)
+})
+
+test('a GitHub install streams the failed connection check instead of running pnpm', async (t) => {
+  const stderr = "fatal: unable to access 'https://github.com/owner/repo/': Could not resolve host: github.com\n"
+  const git = await fakeGit(t, { stderr })
+  const h = await harness(t, { slowMs: 0, pmEnv: git.env })
+  const requestId = 'request-github'
+  const result = await h.manager.installBundle('github:owner/repo#0123456789abcdef0123456789abcdef01234567', { requestId })
+
+  assert.equal(result.application, 'failed')
+  assert.equal(result.changed, false)
+  assert.equal(result.failedAt, 'spec-host')
+  assert.equal(result.error.code, 'operation-error')
+  assert.match(result.error.diagnostic, /Could not resolve host: github\.com/)
+  assert.equal(result.packageResult.kind, 'network')
+  assert.equal(result.packageResult.exitCode, 1)
+  assert.equal(result.packageResult.logPath, '')
+  assert.deepEqual(h.states().map((state) => state.phase), ['installing'])
+
+  const logs = h.logs()
+  assert.equal(logs.length, 1)
+  assert.equal(logs[0].requestId, requestId)
+  assert.equal(logs[0].cwd, h.profileDir)
+  assert.equal(logs[0].stream, 'stderr')
+  assert.equal(logs[0].exitCode, 1)
+  assert.match(logs[0].text, /Could not resolve host: github\.com/)
+  assert.deepEqual(logs[0].argv, [
+    'git', '-c', 'credential.helper=', 'ls-remote', '--', 'https://github.com/owner/repo', 'HEAD',
+  ])
+  assert.equal(typeof logs[0].jobId, 'string')
+
+  /* pnpm never ran and the profile was not written. */
+  assert.equal(await readFile(path.join(h.profileDir, 'package.json'), 'utf8'), h.initialManifest)
+  assert.match(await readFile(git.argvLog, 'utf8'), /ls-remote -- https:\/\/github\.com\/owner\/repo HEAD/)
+})
+
+test('a GitHub check that outlives its deadline fails as a timeout', async (t) => {
+  const git = await fakeGit(t, { sleepMs: 5_000 })
+  const h = await harness(t, { slowMs: 0, pmEnv: git.env, config: { githubConnectionTimeoutMs: 1_000 } })
+  const startedAt = Date.now()
+  const requestId = 'request-github-timeout'
+  const result = await h.manager.installBundle('github:owner/repo', { requestId })
+
+  assert.equal(result.application, 'failed')
+  assert.equal(result.packageResult.kind, 'timeout')
+  assert.equal(result.packageResult.timedOut, true)
+  assert.match(result.error.diagnostic, /timed out after 1000ms/)
+  assert.ok(Date.now() - startedAt >= 900)
+  const [chunk] = h.logs()
+  assert.equal(chunk.exitCode, null)
+  assert.match(chunk.text, /timed out after 1000ms/)
+  assert.deepEqual(h.states().map((state) => state.phase), ['installing'])
+})
+
+test('cancelInstall stops a running GitHub check as a cancellation', async (t) => {
+  const git = await fakeGit(t, { sleepMs: 60_000 })
+  const h = await harness(t, { slowMs: 0, pmEnv: git.env })
+  const requestId = 'request-github-cancel'
+  const call = h.manager.installBundle('github:owner/repo', { requestId })
+  await until(() => existsSync(git.argvLog))
+
+  const startedAt = Date.now()
+  assert.deepEqual(await h.manager.cancelInstall(requestId), { status: 'cancelled' })
+  assert.ok(Date.now() - startedAt < 10_000, 'cancelling the check waits for git to exit')
+  const result = await call
+  assert.equal(result.application, 'cancelled')
+  assert.equal(result.changed, false)
+  assert.deepEqual(h.states().map((state) => state.phase), ['installing', 'cancelling'])
+  /* A stopped check is not a failure, so it streams no run. */
+  assert.deepEqual(h.logs(), [])
+  assert.equal(await readFile(path.join(h.profileDir, 'package.json'), 'utf8'), h.initialManifest)
 })
