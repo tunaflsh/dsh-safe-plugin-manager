@@ -232,6 +232,9 @@ export function apply(ctx, rawConfig) {
 
   const profile = profileFromDir(pc.dir, { name: pc.name, patchPath: pc.patchPath })
   profile.packageManager = pc.packageManager
+  /* The running app's @deepseek-ai/dsh anchor: the most precise base for
+   * resolving the host's compatibility module. */
+  profile.installAnchor = pc.installAnchor
   /* Server-sent change notifications: a tool call and a panel action both bump
    * this, so every open page refreshes its queue without polling. */
   const subscribers = new Set()
@@ -640,6 +643,17 @@ export function apply(ctx, rawConfig) {
             if (error?.code === 'stale-approval') {
               return failed({ error: { code: 'stale-approval', diagnostic: String(error?.message ?? error) } })
             }
+            /* The host's engines.dsh/DSH-peer refusal, raised by the stage
+             * preflight or by the installed-manifest check. */
+            if (error?.code === 'incompatible-version') {
+              return failed({
+                error: {
+                  code: 'incompatible-version',
+                  diagnostic: String(error?.message ?? error),
+                  incompatible: Array.isArray(error.incompatible) ? error.incompatible : [],
+                },
+              })
+            }
             if (Array.isArray(error?.pendingBuilds)) {
               const output = typeof error.output === 'string' ? error.output : ''
               try {
@@ -728,7 +742,7 @@ export function apply(ctx, rawConfig) {
               : {}),
             bundle: result.package?.name,
             version: result.package?.version,
-            warnings: [],
+            warnings: Array.isArray(result.warnings) ? result.warnings : [],
             packageResult: { exitCode: 0, output: '', truncated: false, logPath: '' },
             ...(approvedBuilds === undefined ? {} : { approvedBuilds }),
           }
