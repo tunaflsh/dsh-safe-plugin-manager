@@ -726,6 +726,9 @@ export function apply(ctx, rawConfig) {
             }
             /* The host's engines.dsh/DSH-peer refusal, raised by the stage
              * preflight or by the installed-manifest check. */
+            if (error?.code === 'unexpected-package') {
+              return failed({ error: { code: 'unexpected-package', diagnostic: String(error?.message ?? error) } })
+            }
             if (error?.code === 'incompatible-version') {
               return failed({
                 error: {

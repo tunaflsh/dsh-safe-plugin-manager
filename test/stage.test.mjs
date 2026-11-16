@@ -177,7 +177,7 @@ test('expected rejects an extra direct dependency and rolls the profile back', a
   const before = await readFile(path.join(dir, 'package.json'), 'utf8')
   await assert.rejects(
     () => install(profile, { target: bundle }, { allowedRoots: [os.tmpdir()], expected: { name: 'dsh-apply-demo', version: '1.0.0' } }),
-    /unexpected dependency change: extra-pkg/,
+    (error) => error.code === 'unexpected-package' && /unexpected dependency change: extra-pkg/.test(error.message),
   )
   assert.equal(await readFile(path.join(dir, 'package.json'), 'utf8'), before)
   assert.deepEqual((await readStore(profile)).entries, [])
