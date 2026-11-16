@@ -59,6 +59,17 @@ Once approved, the entry stays approved for later installs. `runScripts: true`
 remains the blanket opt-in: it passes pnpm's `--dangerously-allow-all-builds`,
 so every script runs without a per-package decision.
 
+### Progress and cancellation
+
+When the caller supplies `requestId`, the patched install emits
+`plugin-manager/install-state` phases (`installing`, `applying`, `cancelling`)
+and `plugin-manager/install-log` chunks with the run's argv, cwd, stream and
+exit code. `waitForInstall(requestId)` returns the active result.
+
+`cancelInstall(requestId)` stops before pnpm starts or while it runs, restores
+the captured profile files, and resolves the install as `application:
+'cancelled'`. Once the bundle is applying it returns `too-late`.
+
 ## Configuration
 
 In the profile patch:
@@ -70,6 +81,7 @@ In the profile patch:
       - /home/me/artifacts
     runScripts: false        # true passes pnpm's allow-all switch; approved builds run regardless
     installTimeoutMs: 240000
+    activationTimeoutMs: 120000
 ```
 
 `allowedRoots` defaults to `$HOME`; narrow it to the directory your artifacts

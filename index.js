@@ -19,6 +19,8 @@ import {
   forget,
   install,
   profileFromDir,
+  readRestorableProfileFiles,
+  restoreRestorableProfileFiles,
   selectUnlocked,
   status,
   verify,
@@ -30,6 +32,9 @@ export const name = 'dsh-safe-plugin-manager'
 
 /** Per-service, per-method patch layers for out-of-order cleanup. */
 const PATCH_STACKS = Symbol.for('dsh-safe-plugin-manager.patch-layers')
+
+/** Active patched installs, keyed by request id; shared by every patch layer on one service. */
+const INSTALL_CONTROLS = Symbol.for('dsh-safe-plugin-manager.install-controls')
 
 const ROUTE_STATUS = '/safe-install/status'
 const ROUTE_EVENTS = '/safe-install/events'
@@ -480,109 +485,244 @@ export function apply(ctx, rawConfig) {
       }
 
       const raw = manager[Symbol.for('cordis.original')] ?? manager
-      const names = ['installBundle', 'removeBundle', 'setBundleEnabled', 'setPluginEnabled', 'setVersionExemption', 'updateBundle']
-        .filter((name) => typeof raw[name] === 'function')
+      const names = [
+        'installBundle',
+        'removeBundle',
+        'setBundleEnabled',
+        'setPluginEnabled',
+        'setVersionExemption',
+        'updateBundle',
+        'waitForInstall',
+        'cancelInstall',
+      ].filter((name) => typeof raw[name] === 'function')
       const previous = Object.fromEntries(names.map((name) => [name, raw[name]]))
       let stacks = raw[PATCH_STACKS]
       if (stacks === undefined) {
         stacks = new Map()
         Object.defineProperty(raw, PATCH_STACKS, { value: stacks, configurable: true })
       }
+      let controls = raw[INSTALL_CONTROLS]
+      if (controls === undefined) {
+        controls = new Map()
+        Object.defineProperty(raw, INSTALL_CONTROLS, { value: controls, configurable: true })
+      }
       const wrappers = {}
       let activationTimer = null
       let pendingTimeout = null
       let pendingRelease = null
 
-      wrappers.installBundle = (spec, options = {}) => serialize(async () => {
-        if (disposed) throw new Error('the safe plugin manager is disposed')
-        await waitForActivation()
-        const enabled = options.enabled !== false
-        const result = {
-          stage: 'install',
-          target: spec,
-          enabled,
-          changed: false,
-          application: 'failed',
-          warnings: [],
-        }
-        const approvedBuilds = options.approvedBuilds
-        if (approvedBuilds !== undefined && (!Array.isArray(approvedBuilds) || approvedBuilds.some((name) => typeof name !== 'string' || name === ''))) {
-          throw new Error('approvedBuilds must be an array of package names')
-        }
-        let installed
+      /* Mirror core's event surface for listeners: an install-state phase and a
+       * log chunk per pnpm run, both naming the caller's request id. */
+      const emitEvent = (event, payload) => {
         try {
-          installed = await install(profile, { target: spec, reason: 'plugin_manager install' }, {
-            allowedRoots: config.allowedRoots,
-            runScripts: config.runScripts,
-            /* Recorded under the profile lock before pnpm runs; a stale name
-             * refuses the whole call there. */
-            approvedBuilds,
-            registry: options.registry,
-            saveExact: options.saveExact === true,
-            expected: options.expected,
-            select: false,
-            timeoutMs: config.installTimeoutMs,
-          })
-        } catch (error) {
-          /* A stale approval and a package-manager failure are reported the
-           * way the core manager reports them: a failed change, not a thrown
-           * error. Other refusals still throw. */
-          if (error?.code === 'stale-approval') {
-            return {
-              ...result,
-              error: { code: 'stale-approval', diagnostic: String(error?.message ?? error) },
-            }
-          }
-          if (Array.isArray(error?.pendingBuilds)) {
-            const output = typeof error.output === 'string' ? error.output : ''
-            return {
-              ...result,
-              changed: error.buildPolicyChanged === true,
-              error: { code: 'operation-error', diagnostic: String(error?.message ?? error) },
-              packageResult: {
-                exitCode: Number.isInteger(error.exitCode) ? error.exitCode : 1,
-                output,
-                truncated: false,
-                logPath: '',
-                ...(isBuildBlocked(output) ? { kind: 'build-blocked' } : {}),
-              },
-              pendingBuilds: error.pendingBuilds,
-              ...(approvedBuilds === undefined ? {} : { approvedBuilds }),
-              ...(error.buildPolicyError === undefined
-                ? {}
-                : { warnings: [`build approvals were not readable: ${error.buildPolicyError}`] }),
-            }
-          }
-          /* An approval may already be recorded when a later check refuses
-           * the install; report the failed change so a retry without
-           * approvedBuilds does not look stale. */
-          if (error?.buildPolicyChanged === true) {
-            return {
-              ...result,
-              changed: true,
-              error: { code: 'operation-error', diagnostic: String(error?.message ?? error) },
-              ...(approvedBuilds === undefined ? {} : { approvedBuilds }),
-            }
-          }
-          throw error
+          (managerCtx.emit ?? ctx.emit)?.(event, payload)
+        } catch {
+          /* a subscriber must not break the install */
         }
-        if (enabled) {
-          activate(installed.id)
-        } else {
-          await forget(profile, installed.id)
+      }
+      const announce = (requestId, phase) => {
+        if (requestId !== undefined) emitEvent('plugin-manager/install-state', { requestId, phase })
+      }
+      const emitLog = (requestId, chunk) => {
+        emitEvent('plugin-manager/install-log', requestId === undefined ? chunk : { requestId, ...chunk })
+      }
+      const abortPromise = (signal) => new Promise((resolve) => {
+        if (signal.aborted) {
+          resolve()
+          return
         }
-        ctx.emit?.('plugin-manager/changed', { reason: 'install' })
-        return {
-          ...result,
-          target: installed.package?.name ?? spec,
-          application: enabled ? 'restart-required' : 'applied',
-          changed: true,
-          bundle: installed.package?.name,
-          version: installed.package?.version,
-          packageResult: { exitCode: 0, output: '', truncated: false, logPath: '' },
-          ...(approvedBuilds === undefined ? {} : { approvedBuilds }),
-        }
+        signal.addEventListener('abort', resolve, { once: true })
       })
+      const cancelledResult = (spec, options, packageResult) => ({
+        stage: 'install',
+        target: spec,
+        enabled: options.enabled !== false,
+        changed: false,
+        application: 'cancelled',
+        warnings: [],
+        ...(packageResult === undefined ? {} : { packageResult }),
+      })
+
+      wrappers.installBundle = (spec, options = {}) => {
+        const requestId = options.requestId === undefined ? undefined : String(options.requestId)
+        const control = requestId === undefined
+          ? undefined
+          : {
+              abort: new AbortController(),
+              phase: 'installing',
+              requestId,
+              result: null,
+              cancelling: false,
+              deferCleanup: false,
+            }
+        /* A stop restores what staging may already have written, then resolves
+         * the call as core does: a cancelled ChangeResult, not a throw. */
+        const finishCancelled = (packageResult) => {
+          emitEvent('plugin-manager/changed', { reason: 'install' })
+          return cancelledResult(spec, options, packageResult)
+        }
+        const body = () => serialize(async () => {
+          if (disposed) throw new Error('the safe plugin manager is disposed')
+          if (control === undefined) {
+            await waitForActivation()
+          } else {
+            /* A stop before pnpm settles the call instead of waiting for an earlier activation. */
+            await Promise.race([waitForActivation(), abortPromise(control.abort.signal)])
+            if (control.abort.signal.aborted) return finishCancelled()
+          }
+          const approvedBuilds = options.approvedBuilds
+          if (approvedBuilds !== undefined && (!Array.isArray(approvedBuilds) || approvedBuilds.some((name) => typeof name !== 'string' || name === ''))) {
+            throw new Error('approvedBuilds must be an array of package names')
+          }
+          if (control?.abort.signal.aborted) return finishCancelled()
+          const restorable = control === undefined
+            ? undefined
+            : await readRestorableProfileFiles(profile).catch(() => undefined)
+          if (control?.abort.signal.aborted) {
+            if (restorable !== undefined) await restoreRestorableProfileFiles(profile, restorable).catch(() => {})
+            return finishCancelled()
+          }
+          const enabled = options.enabled !== false
+          let result
+          try {
+            result = await install(profile, { target: spec, reason: 'plugin_manager install' }, {
+              allowedRoots: config.allowedRoots,
+              runScripts: config.runScripts,
+              approvedBuilds,
+              registry: options.registry,
+              saveExact: options.saveExact === true,
+              expected: options.expected,
+              select: false,
+              timeoutMs: config.installTimeoutMs,
+              signal: control?.abort.signal,
+              onOutput: (chunk) => emitLog(requestId, chunk),
+            })
+          } catch (error) {
+            if (control?.abort.signal.aborted === true) {
+              /* Stage restores its own snapshot; this also covers a stop that
+               * landed once staging had already committed its writes. */
+              if (restorable !== undefined) await restoreRestorableProfileFiles(profile, restorable).catch(() => {})
+              return finishCancelled(error?.packageResult)
+            }
+            const failed = (extra) => {
+              emitEvent('plugin-manager/changed', { reason: 'install' })
+              return {
+                stage: 'install',
+                target: spec,
+                enabled: options.enabled !== false,
+                changed: error.buildPolicyChanged === true,
+                application: 'failed',
+                warnings: [],
+                ...extra,
+              }
+            }
+            if (error?.code === 'stale-approval') {
+              return failed({ error: { code: 'stale-approval', diagnostic: String(error?.message ?? error) } })
+            }
+            if (Array.isArray(error?.pendingBuilds)) {
+              const output = typeof error.output === 'string' ? error.output : ''
+              return failed({
+                error: { code: 'operation-error', diagnostic: String(error?.message ?? error) },
+                packageResult: {
+                  exitCode: Number.isInteger(error.exitCode) ? error.exitCode : 1,
+                  output,
+                  truncated: false,
+                  logPath: '',
+                  ...(isBuildBlocked(output) ? { kind: 'build-blocked' } : {}),
+                },
+                pendingBuilds: error.pendingBuilds,
+                ...(approvedBuilds === undefined ? {} : { approvedBuilds }),
+                ...(error.buildPolicyError === undefined
+                  ? {}
+                  : { warnings: [`build approvals were not readable: ${error.buildPolicyError}`] }),
+              })
+            }
+            if (error?.buildPolicyChanged === true) {
+              return failed({
+                error: { code: 'operation-error', diagnostic: String(error?.message ?? error) },
+                ...(approvedBuilds === undefined ? {} : { approvedBuilds }),
+              })
+            }
+            throw error
+          }
+          if (control?.abort.signal.aborted) {
+            if (restorable !== undefined) await restoreRestorableProfileFiles(profile, restorable).catch(() => {})
+            try {
+              await forget(profile, result.id)
+            } catch {
+              /* the entry may already be gone */
+            }
+            return finishCancelled()
+          }
+          /* pnpm has exited and the files are written: core refuses a stop from this point on. */
+          if (control !== undefined) control.phase = 'applying'
+          announce(requestId, 'applying')
+          if (enabled) {
+            const settled = activate(result.id)
+            if (control !== undefined) {
+              control.deferCleanup = true
+              /* Keep the request visible while the activation runs, then drop
+               * it; the timer bounds an activation that never settles. */
+              const timer = setTimeout(() => {
+                if (controls.get(requestId) === control) controls.delete(requestId)
+              }, config.activationTimeoutMs + 5_000)
+              timer.unref?.()
+              settled.finally(() => {
+                clearTimeout(timer)
+                if (controls.get(requestId) === control) controls.delete(requestId)
+              }).catch(() => {})
+            }
+          } else {
+            await forget(profile, result.id)
+          }
+          emitEvent('plugin-manager/changed', { reason: 'install' })
+          return {
+            stage: 'install',
+            target: result.package?.name ?? spec,
+            enabled,
+            changed: true,
+            application: enabled ? 'restart-required' : 'applied',
+            bundle: result.package?.name,
+            version: result.package?.version,
+            warnings: [],
+            packageResult: { exitCode: 0, output: '', truncated: false, logPath: '' },
+            ...(approvedBuilds === undefined ? {} : { approvedBuilds }),
+          }
+        })
+
+        if (control === undefined) return body()
+        /* Take the queue position before entering it, so a stop while earlier
+         * mutations run starts no stage and settles promptly. */
+        const task = (async () => {
+          await Promise.race([tail.catch(() => undefined), abortPromise(control.abort.signal)])
+          if (control.abort.signal.aborted) return finishCancelled()
+          return body()
+        })()
+        controls.set(requestId, control)
+        const guarded = task.finally(() => {
+          if (control.deferCleanup !== true && controls.get(requestId) === control) controls.delete(requestId)
+        })
+        control.result = guarded.then((value) => value, () => null)
+        announce(requestId, 'installing')
+        return guarded
+      }
+      wrappers.waitForInstall = (requestId) => {
+        const control = controls.get(String(requestId))
+        if (control !== undefined) return control.result
+        return previous.waitForInstall.apply(raw, [requestId])
+      }
+      wrappers.cancelInstall = async (requestId) => {
+        const control = controls.get(String(requestId))
+        if (control === undefined) return previous.cancelInstall.apply(raw, [requestId])
+        if (control.phase === 'applying') return { status: 'too-late' }
+        if (control.cancelling !== true) {
+          control.cancelling = true
+          announce(control.requestId, 'cancelling')
+        }
+        control.abort.abort()
+        await control.result.then(() => undefined, () => undefined)
+        return { status: 'cancelled' }
+      }
       wrappers.removeBundle = (...args) => serialize(async () => {
         if (disposed) throw new Error('the safe plugin manager is disposed')
         await waitForActivation()
