@@ -19,6 +19,8 @@ import {
   forget,
   install,
   profileFromDir,
+  readRestorableProfileFiles,
+  restoreRestorableProfileFiles,
   selectUnlocked,
   status,
   verify,
@@ -29,6 +31,9 @@ export const name = 'dsh-safe-plugin-manager'
 
 /** Per-service, per-method patch layers for out-of-order cleanup. */
 const PATCH_STACKS = Symbol.for('dsh-safe-plugin-manager.patch-layers')
+
+/** Active patched installs, keyed by request id; shared by every patch layer on one service. */
+const INSTALL_CONTROLS = Symbol.for('dsh-safe-plugin-manager.install-controls')
 
 const ROUTE_STATUS = '/safe-install/status'
 const ROUTE_EVENTS = '/safe-install/events'
@@ -479,53 +484,200 @@ export function apply(ctx, rawConfig) {
       }
 
       const raw = manager[Symbol.for('cordis.original')] ?? manager
-      const names = ['installBundle', 'removeBundle', 'setBundleEnabled', 'setPluginEnabled', 'setVersionExemption', 'updateBundle']
-        .filter((name) => typeof raw[name] === 'function')
+      const names = [
+        'installBundle',
+        'removeBundle',
+        'setBundleEnabled',
+        'setPluginEnabled',
+        'setVersionExemption',
+        'updateBundle',
+        'waitForInstall',
+        'cancelInstall',
+      ].filter((name) => typeof raw[name] === 'function')
       const previous = Object.fromEntries(names.map((name) => [name, raw[name]]))
       let stacks = raw[PATCH_STACKS]
       if (stacks === undefined) {
         stacks = new Map()
         Object.defineProperty(raw, PATCH_STACKS, { value: stacks, configurable: true })
       }
+      let controls = raw[INSTALL_CONTROLS]
+      if (controls === undefined) {
+        controls = new Map()
+        Object.defineProperty(raw, INSTALL_CONTROLS, { value: controls, configurable: true })
+      }
       const wrappers = {}
       let activationTimer = null
       let pendingTimeout = null
       let pendingRelease = null
 
-      wrappers.installBundle = (spec, options = {}) => serialize(async () => {
-        if (disposed) throw new Error('the safe plugin manager is disposed')
-        await waitForActivation()
-        if (options.approvedBuilds !== undefined) {
-          throw new Error('the safe install path cannot record build-script approvals')
+      /* Mirror core's event surface for listeners: an install-state phase and a
+       * log chunk per pnpm run, both naming the caller's request id. */
+      const emitEvent = (event, payload) => {
+        try {
+          (managerCtx.emit ?? ctx.emit)?.(event, payload)
+        } catch {
+          /* a subscriber must not break the install */
         }
-        const enabled = options.enabled !== false
-        const result = await install(profile, { target: spec, reason: 'plugin_manager install' }, {
-          allowedRoots: config.allowedRoots,
-          runScripts: config.runScripts,
-          registry: options.registry,
-          saveExact: options.saveExact === true,
-          expected: options.expected,
-          select: false,
-          timeoutMs: config.installTimeoutMs,
-        })
-        if (enabled) {
-          activate(result.id)
-        } else {
-          await forget(profile, result.id)
+      }
+      const announce = (requestId, phase) => {
+        if (requestId !== undefined) emitEvent('plugin-manager/install-state', { requestId, phase })
+      }
+      const emitLog = (requestId, chunk) => {
+        emitEvent('plugin-manager/install-log', requestId === undefined ? chunk : { requestId, ...chunk })
+      }
+      const abortPromise = (signal) => new Promise((resolve) => {
+        if (signal.aborted) {
+          resolve()
+          return
         }
-        ctx.emit?.('plugin-manager/changed', { reason: 'install' })
-        return {
-          stage: 'install',
-          target: result.package?.name ?? spec,
-          enabled,
-          changed: true,
-          application: enabled ? 'restart-required' : 'applied',
-          bundle: result.package?.name,
-          version: result.package?.version,
-          warnings: [],
-          packageResult: { exitCode: 0, output: '', truncated: false, logPath: '' },
-        }
+        signal.addEventListener('abort', resolve, { once: true })
       })
+      const cancelledResult = (spec, options, packageResult) => ({
+        stage: 'install',
+        target: spec,
+        enabled: options.enabled !== false,
+        changed: false,
+        application: 'cancelled',
+        warnings: [],
+        ...(packageResult === undefined ? {} : { packageResult }),
+      })
+
+      wrappers.installBundle = (spec, options = {}) => {
+        const requestId = options.requestId === undefined ? undefined : String(options.requestId)
+        const control = requestId === undefined
+          ? undefined
+          : {
+              abort: new AbortController(),
+              phase: 'installing',
+              requestId,
+              result: null,
+              cancelling: false,
+              deferCleanup: false,
+            }
+        /* A stop restores what staging may already have written, then resolves
+         * the call as core does: a cancelled ChangeResult, not a throw. */
+        const finishCancelled = (packageResult) => {
+          emitEvent('plugin-manager/changed', { reason: 'install' })
+          return cancelledResult(spec, options, packageResult)
+        }
+        const body = () => serialize(async () => {
+          if (disposed) throw new Error('the safe plugin manager is disposed')
+          if (control === undefined) {
+            await waitForActivation()
+          } else {
+            /* A stop before pnpm settles the call instead of waiting for an earlier activation. */
+            await Promise.race([waitForActivation(), abortPromise(control.abort.signal)])
+            if (control.abort.signal.aborted) return finishCancelled()
+          }
+          if (options.approvedBuilds !== undefined) {
+            throw new Error('the safe install path cannot record build-script approvals')
+          }
+          if (control?.abort.signal.aborted) return finishCancelled()
+          const restorable = control === undefined
+            ? undefined
+            : await readRestorableProfileFiles(profile).catch(() => undefined)
+          if (control?.abort.signal.aborted) {
+            if (restorable !== undefined) await restoreRestorableProfileFiles(profile, restorable).catch(() => {})
+            return finishCancelled()
+          }
+          const enabled = options.enabled !== false
+          let result
+          try {
+            result = await install(profile, { target: spec, reason: 'plugin_manager install' }, {
+              allowedRoots: config.allowedRoots,
+              runScripts: config.runScripts,
+              registry: options.registry,
+              saveExact: options.saveExact === true,
+              expected: options.expected,
+              select: false,
+              timeoutMs: config.installTimeoutMs,
+              signal: control?.abort.signal,
+              onOutput: (chunk) => emitLog(requestId, chunk),
+            })
+          } catch (error) {
+            if (control?.abort.signal.aborted !== true) throw error
+            /* Stage restores its own snapshot; this also covers a stop that
+             * landed once staging had already committed its writes. */
+            if (restorable !== undefined) await restoreRestorableProfileFiles(profile, restorable).catch(() => {})
+            return finishCancelled(error?.packageResult)
+          }
+          if (control?.abort.signal.aborted) {
+            if (restorable !== undefined) await restoreRestorableProfileFiles(profile, restorable).catch(() => {})
+            try {
+              await forget(profile, result.id)
+            } catch {
+              /* the entry may already be gone */
+            }
+            return finishCancelled()
+          }
+          /* pnpm has exited and the files are written: core refuses a stop from this point on. */
+          if (control !== undefined) control.phase = 'applying'
+          announce(requestId, 'applying')
+          if (enabled) {
+            const settled = activate(result.id)
+            if (control !== undefined) {
+              control.deferCleanup = true
+              /* Keep the request visible while the activation runs, then drop
+               * it; the timer bounds an activation that never settles. */
+              const timer = setTimeout(() => {
+                if (controls.get(requestId) === control) controls.delete(requestId)
+              }, config.activationTimeoutMs + 5_000)
+              timer.unref?.()
+              settled.finally(() => {
+                clearTimeout(timer)
+                if (controls.get(requestId) === control) controls.delete(requestId)
+              }).catch(() => {})
+            }
+          } else {
+            await forget(profile, result.id)
+          }
+          emitEvent('plugin-manager/changed', { reason: 'install' })
+          return {
+            stage: 'install',
+            target: result.package?.name ?? spec,
+            enabled,
+            changed: true,
+            application: enabled ? 'restart-required' : 'applied',
+            bundle: result.package?.name,
+            version: result.package?.version,
+            warnings: [],
+            packageResult: { exitCode: 0, output: '', truncated: false, logPath: '' },
+          }
+        })
+
+        if (control === undefined) return body()
+        /* Take the queue position before entering it, so a stop while earlier
+         * mutations run starts no stage and settles promptly. */
+        const task = (async () => {
+          await Promise.race([tail.catch(() => undefined), abortPromise(control.abort.signal)])
+          if (control.abort.signal.aborted) return finishCancelled()
+          return body()
+        })()
+        controls.set(requestId, control)
+        const guarded = task.finally(() => {
+          if (control.deferCleanup !== true && controls.get(requestId) === control) controls.delete(requestId)
+        })
+        control.result = guarded.then((value) => value, () => null)
+        announce(requestId, 'installing')
+        return guarded
+      }
+      wrappers.waitForInstall = (requestId) => {
+        const control = controls.get(String(requestId))
+        if (control !== undefined) return control.result
+        return previous.waitForInstall.apply(raw, [requestId])
+      }
+      wrappers.cancelInstall = async (requestId) => {
+        const control = controls.get(String(requestId))
+        if (control === undefined) return previous.cancelInstall.apply(raw, [requestId])
+        if (control.phase === 'applying') return { status: 'too-late' }
+        if (control.cancelling !== true) {
+          control.cancelling = true
+          announce(control.requestId, 'cancelling')
+        }
+        control.abort.abort()
+        await control.result.then(() => undefined, () => undefined)
+        return { status: 'cancelled' }
+      }
       wrappers.removeBundle = (...args) => serialize(async () => {
         if (disposed) throw new Error('the safe plugin manager is disposed')
         await waitForActivation()
