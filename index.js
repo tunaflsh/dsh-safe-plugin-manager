@@ -273,6 +273,8 @@ export function apply(ctx, rawConfig) {
         only: confirmed,
         actor: { source: 'live' },
         commit: true,
+        /* A status read must not block behind an activation holding the profile lock. */
+        lockWaitMs: 0,
       })
       if (results.some((result) => result.state === 'verified')) broadcast()
       return true
