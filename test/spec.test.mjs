@@ -15,9 +15,18 @@ test('an absolute path is local, with or without file:', () => {
 test('paths that cannot be resolved are refused', () => {
   assert.throws(() => parseTarget('./a.tgz'), /absolute/)
   assert.throws(() => parseTarget('file:relative.tgz'), /absolute/)
-  assert.throws(() => parseTarget('link:/tmp/a'), /refused/)
-  assert.throws(() => parseTarget('portal:/tmp/a'), /refused/)
-  assert.throws(() => parseTarget('workspace:*'), /refused/)
+  assert.throws(() => parseTarget('link:relative'), /absolute/)
+  assert.throws(() => parseTarget('portal:relative'), /absolute/)
+})
+
+test('link and portal specs name an absolute local path', () => {
+  assert.deepEqual(parseTarget('link:/tmp/a'), { kind: 'local', spec: 'link:/tmp/a', path: '/tmp/a' })
+  assert.deepEqual(parseTarget('portal:/tmp/a'), { kind: 'local', spec: 'portal:/tmp/a', path: '/tmp/a' })
+})
+
+test('a workspace spec is passed through for pnpm to judge', () => {
+  assert.deepEqual(parseTarget('workspace:*'), { kind: 'workspace', spec: 'workspace:*' })
+  assert.deepEqual(parseTarget('workspace:^1.2.3'), { kind: 'workspace', spec: 'workspace:^1.2.3' })
 })
 
 test('registry specs keep their name and range', () => {
@@ -48,17 +57,15 @@ test('a bundle manifest without problems passes', () => {
   assert.deepEqual(manifestProblems(manifest), [])
 })
 
-test('missing bundle declaration, workspace specs and links are reported', () => {
+test('link, portal and workspace dependencies are allowed in an artifact', () => {
   const problems = manifestProblems({
     name: 'dsh-x',
     version: '1.0.0',
-    exports: { '.': { default: './index.js' } },
-    dependencies: { dep: 'workspace:^', linked: 'link:/tmp/l' },
+    exports: { '.': './index.js' },
+    dsh: { bundle: { patch: './cordis.patch.yml' } },
+    dependencies: { dep: 'workspace:^', linked: 'link:/tmp/l', portaled: 'portal:/tmp/p' },
   })
-  const codes = problems.map((problem) => problem.code)
-  assert.ok(codes.includes('not-a-bundle'))
-  assert.ok(codes.includes('workspace-spec'))
-  assert.ok(codes.includes('link-spec'))
+  assert.deepEqual(problems, [])
 })
 
 test('a missing export entry is reported', () => {

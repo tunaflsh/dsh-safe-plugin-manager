@@ -74,7 +74,8 @@ Read-only rows: `Pending` or the verification/version error in red. No buttons, 
   profile lock held by `plugin_manager`.
 - Mutating manager calls are serialized behind the activation.
 - A failed install restores the captured profile files.
-- `link:` updates are refused.
+- `link:` and `portal:` updates are allowed; they keep pointing at mutable host
+  code, which the model-facing install notes call out as a warning.
 - Local targets resolve under `allowedRoots`.
 - `registry:` is forwarded to pnpm; `enabled: false` installs without selecting.
 - Build-script approvals mirror `@deepseek-ai/dsh-plugin-manager`:

@@ -17,8 +17,8 @@ const args = process.argv.slice(2)
 const add = args.indexOf('add')
 if (add < 0) process.exit(0)
 const spec = args[add + 1]
-const local = spec.startsWith('file:')
-const source = spec.replace(/^file:/, '')
+const local = /^(?:file|link|portal):/.test(spec)
+const source = spec.replace(/^(?:file|link|portal):/, '')
 const manifest = local
   ? JSON.parse(await readFile(path.join(source, 'package.json'), 'utf8'))
   : { name: 'registry-demo', version: '1.0.0' }
@@ -191,4 +191,33 @@ test('force is not added for a registry target', async (t) => {
   const argv = JSON.parse(await readFile(path.join(dir, 'pm-argv.json'), 'utf8'))
   assert.ok(argv.includes('--save-exact'))
   assert.ok(!argv.includes('--force'))
+})
+
+test('updating a link dependency proceeds to pnpm', async (t) => {
+  const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-pm-'))
+  t.after(() => rm(pmDir, { recursive: true, force: true }))
+  const { profile, dir } = await makeProfile(t, pmDir)
+  const bundle = await makeBundle(t)
+  const manifest = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
+  manifest.dependencies = { 'dsh-apply-demo': `link:${bundle}` }
+  manifest.dsh.profile.bundles = ['@deepseek-ai/dsh-base', 'dsh-apply-demo']
+  await writeFile(path.join(dir, 'package.json'), JSON.stringify(manifest))
+  await queue(profile, { target: `link:${bundle}` }, { allowedRoots: [os.tmpdir()] })
+  const result = await stage(profile, {})
+  assert.equal(result.staged.length, 1)
+  assert.equal(result.staged[0].mode, 'update')
+  const argv = JSON.parse(await readFile(path.join(dir, 'pm-argv.json'), 'utf8'))
+  assert.equal(argv[argv.indexOf('add') + 1], `link:${bundle}`)
+  const after = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
+  assert.equal(after.dependencies['dsh-apply-demo'], `link:${bundle}`)
+})
+
+test('a workspace spec reaches pnpm unchanged', async (t) => {
+  const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-pm-'))
+  t.after(() => rm(pmDir, { recursive: true, force: true }))
+  const { profile, dir } = await makeProfile(t, pmDir)
+  await addPackage(profile, { kind: 'workspace', spec: 'workspace:*' })
+  const argv = JSON.parse(await readFile(path.join(dir, 'pm-argv.json'), 'utf8'))
+  assert.equal(argv[argv.indexOf('add') + 1], 'workspace:*')
+  assert.ok(!argv.includes('--save-exact'))
 })

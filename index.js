@@ -302,6 +302,7 @@ export function apply(ctx, rawConfig) {
         'plugin_manager install_bundle uses the safe install path.',
         'Activation is automatic and continues in the background; a result marked pending is not a request to reinstall.',
         'Installing a bundle that is already installed updates it.',
+        'link:, portal: and workspace: targets point at mutable host code; HMR can load changed provider modules during recomposition and break DSH, so prefer a tarball for a bundle that replaces a provider — this is a warning, not a refusal.',
         'If pendingBuilds is reported, ask the user, then retry with those exact approvedBuilds keys.',
         'If a row stays Pending, restart DSH.',
       ].join(' '),

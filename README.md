@@ -29,17 +29,24 @@ The panel has no buttons.
 
 ## Target forms
 
-`plugin_manager install_bundle` takes the same forms as before; only `link:`,
-`portal:` and `workspace:` are refused.
+`plugin_manager install_bundle` takes the same forms as before. `link:` and
+`portal:` name an absolute local path; `workspace:` is passed to pnpm, which
+decides whether the profile can resolve it.
 
 | Form | Example |
 |---|---|
-| local path | `/home/me/artifacts/my-plugin-0.2.0.tgz`, `/home/me/src/my-plugin`, `file:/…` |
+| local path | `/home/me/artifacts/my-plugin-0.2.0.tgz`, `/home/me/src/my-plugin`, `file:/…`, `link:/…`, `portal:/…` |
+| workspace | `workspace:*` |
 | registry | `my-plugin@0.2.0`, `@scope/my-plugin` |
 | git | `github:owner/repo#<sha>`, `git@github.com:o/r.git`, a GitHub/GitLab HTTPS repository URL |
 | tarball URL | `https://host/my-plugin-0.2.0.tgz` |
 
 Local paths must be absolute and inside `allowedRoots`.
+
+`link:`, `portal:` and `workspace:` targets point at mutable host code: HMR can
+load changed provider modules during recomposition and break DSH. Prefer a
+tarball for a bundle that replaces a provider; this is a warning, not a
+refusal.
 
 `registry:` is passed through to pnpm. `enabled: false` installs the package
 without selecting its bundle row.
@@ -161,8 +168,9 @@ Restart DSH and refresh the page for the sidebar row.
 
 - **No revert.** Once staged, the only way back is `plugin_manager` removal or a
   downgrade, or fixing the profile by hand.
-- Updating a package installed as `link:` is refused; update the checkout or
-  install it as a `file:` tarball or directory first.
+- Updating a package installed as `link:` or `portal:` is allowed; the link
+  stays a link to mutable host code. Prefer a packed tarball for a bundle that
+  replaces a provider.
 - A repacked artifact with an unchanged version and path is re-installed
   (`--force`), so a same-version rebuild is picked up; ordinary updates skip the
   force.
