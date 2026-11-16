@@ -461,10 +461,12 @@ export function apply(ctx, rawConfig) {
               if (hmr !== undefined) {
                 await hmr.runExclusive(async () => {
                   await selectUnlocked(profile, { id })
+                  broadcast()
                   await hmr.reconcileProfile()
                 })
               } else {
                 await selectUnlocked(profile, { id })
+                broadcast()
               }
             } finally {
               await lock()
@@ -631,6 +633,7 @@ export function apply(ctx, rawConfig) {
                   { allowedRoots: config.allowedRoots },
                 )
                 emitEvent('plugin-manager/changed', { reason: 'install' })
+                broadcast()
               } catch {
                 /* a failed record is useful, not required */
               }
