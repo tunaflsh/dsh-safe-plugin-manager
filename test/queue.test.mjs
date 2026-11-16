@@ -156,9 +156,24 @@ test('removal drops installed and live records whose bundle is gone', async (t) 
       { ...queued, id: 'live', state: 'live', appliedAt: new Date().toISOString(), package: { name: 'dsh-queue-demo', version: '1.0.0' } },
       { ...queued, id: 'installed', state: 'installed', appliedAt: new Date().toISOString(), package: { name: 'dsh-queue-demo', version: '1.0.0' } },
       { ...queued, id: 'legacy', state: 'pending', package: { name: 'dsh-queue-demo', version: '1.0.0' } },
+      { ...queued, id: 'failed', state: 'failed', appliedAt: new Date().toISOString(), package: { name: 'dsh-queue-demo', version: '1.0.0' } },
+      { ...queued, id: 'stale', state: 'stale', appliedAt: new Date().toISOString(), package: { name: 'dsh-queue-demo', version: '1.0.0' } },
     ],
   }))
   const result = await dropRemoved(profile, [])
-  assert.deepEqual(result.dropped.map((entry) => entry.id).sort(), ['installed', 'legacy', 'live'])
+  assert.deepEqual(result.dropped.map((entry) => entry.id).sort(), ['failed', 'installed', 'legacy', 'live', 'stale'])
   assert.deepEqual((await readStore(profile)).entries, [])
+})
+
+test('dropRemoved keeps records while the bundle is still installed', async (t) => {
+  const { profile, dir } = await makeProfile(t)
+  const bundle = await makeBundle(t)
+  const queued = await queue(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
+  await writeFile(path.join(dir, '.safe-install', 'pending.json'), JSON.stringify({
+    schema: 3,
+    entries: [{ ...queued, id: 'failed', state: 'failed', appliedAt: new Date().toISOString(), package: { name: 'dsh-queue-demo', version: '1.0.0' } }],
+  }))
+  const result = await dropRemoved(profile, [{ name: 'dsh-queue-demo', installed: true, enabled: true }])
+  assert.deepEqual(result.dropped, [])
+  assert.equal((await readStore(profile)).entries[0].state, 'failed')
 })
