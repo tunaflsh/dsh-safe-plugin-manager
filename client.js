@@ -242,14 +242,20 @@ window.__ModuleLoader__.load({
         /* The host pushes a change notice after every install and
          * verification; refresh the shared queue when it arrives. */
         try {
-          const events = new EventSource('safe-install/events')
+          const events = new EventSource(new URL('safe-install/events', document.baseURI))
           events.onmessage = () => {
             void refreshQueue()
           }
           ctx.effect(() => () => events.close(), 'safe-install: change events')
         } catch {
-          /* EventSource is optional; the on-open refresh still works */
+          /* EventSource is optional; polling below still refreshes */
         }
+        /* Fallback for clients whose EventSource stays silent: keep the sidebar
+         * dot and panel within a second of the host's state. */
+        const poll = setInterval(() => {
+          if (document.visibilityState === 'visible') void refreshQueue()
+        }, 1_000)
+        ctx.effect(() => () => clearInterval(poll), 'safe-install: status polling')
         navigate = (id) => {
           try {
             ctx.uiWorkspace?.openSession?.(id)
