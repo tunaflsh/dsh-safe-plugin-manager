@@ -130,6 +130,15 @@ test('drop all keeps staged entries and removes the rest', async (t) => {
   assert.deepEqual(store.map((item) => item.id), ['q-staged'])
 })
 
+test('a workspace target is queued instead of refused', async (t) => {
+  const { profile, dir } = await makeProfile(t)
+  const before = await readFile(path.join(dir, 'package.json'), 'utf8')
+  const queued = await queue(profile, { target: 'workspace:*' })
+  assert.equal(queued.state, 'pending')
+  assert.equal(queued.target, 'workspace:*')
+  assert.equal(await readFile(path.join(dir, 'package.json'), 'utf8'), before)
+})
+
 test('queued entries say whether they are new or an update', async (t) => {
   const { profile, dir } = await makeProfile(t)
   const bundle = await makeBundle(t)

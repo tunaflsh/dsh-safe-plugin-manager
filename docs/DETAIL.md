@@ -19,8 +19,9 @@ recomposition are separated, and shows the result in a read-only panel.
 
 ## Target forms
 
-Same grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
-`workspace:` are refused. Local paths must be under `allowedRoots`.
+Same grammar as `plugin_manager install_bundle`. `link:` and `portal:` name an
+absolute local path; `workspace:` is passed to pnpm, which decides whether the
+profile resolves it. Local paths must be under `allowedRoots`.
 
 ## Panel
 
