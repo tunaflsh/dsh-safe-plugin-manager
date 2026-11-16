@@ -26,9 +26,8 @@ Same grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 
 Display-only rows:
 
-- `Queued` — legacy record, inert.
-- `Installed (not selected)` — package written without a bundle row.
-- `Staged` — profile written; recomposition not confirmed.
+- `Installed (disabled)` — package written without a bundle row.
+- `Awaiting activation` — profile written; recomposition not confirmed.
 - `Live` — loaded modules are fresh.
 - red error — `failed` or version-mismatch `stale`.
 

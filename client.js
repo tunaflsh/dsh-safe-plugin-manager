@@ -79,7 +79,7 @@ window.__ModuleLoader__.load({
 
     const dotState = (entries) => {
       if (entries.some((entry) => entry.state === 'failed' || entry.state === 'stale')) return 'error'
-      if (entries.some((entry) => entry.state === 'restart-required' || entry.state === 'pending' || entry.state === 'installed')) return 'warn'
+      if (entries.some((entry) => entry.state === 'restart-required' || entry.state === 'installed')) return 'warn'
       return null
     }
 
@@ -165,7 +165,7 @@ window.__ModuleLoader__.load({
                 borderRadius: '50%',
                 background: color,
               },
-              'aria-label': text('Restart pending', '待重启'),
+              'aria-label': text('Install pending', '待安装'),
             })
           : null,
       )
@@ -236,7 +236,7 @@ window.__ModuleLoader__.load({
           ),
         ),
         entries.length === 0
-          ? h('div', { style: styles.meta, children: text('No pending installs.', '没有待安装项。') })
+          ? h('div', { style: styles.meta, children: text('No installs.', '没有待安装项。') })
           : h(
               'ul',
               { style: styles.list },
