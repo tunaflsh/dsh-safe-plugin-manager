@@ -64,11 +64,36 @@ so every script runs without a per-package decision.
 When the caller supplies `requestId`, the patched install emits
 `plugin-manager/install-state` phases (`installing`, `applying`, `cancelling`)
 and `plugin-manager/install-log` chunks with the run's argv, cwd, stream and
-exit code. `waitForInstall(requestId)` returns the active result.
+exit code. The `installing` phase also carries the same `attempt` field as
+`plugin_manager`: the registry asked, its one-based position and the plan
+size. The safe path asks exactly one registry — the caller's `registry`
+option, normalized the way core normalizes it — so the attempt is
+`{registry, index: 1, total: 1}` when the caller named a registry (or `null`
+for pnpm's own). Without a registry choice the host's configured first
+registry is unknown here, so the attempt is omitted rather than claimed.
 
-`cancelInstall(requestId)` stops before pnpm starts or while it runs, restores
-the captured profile files, and resolves the install as `application:
-'cancelled'`. Once the bundle is applying it returns `too-late`.
+A Git spec on GitHub gets the same bounded connection check as
+`plugin_manager` before pnpm starts: `git ls-remote` for the repository,
+bounded by `githubConnectionTimeoutMs`. Only a network failure or the
+deadline stops the install; the check is then streamed as the installation's
+only `install-log` run (its argv, cwd and output), and the call returns a
+failed change whose `packageResult` carries the failure kind. Credentials and
+other failures are left to pnpm's own authentication and transport handling.
+A stop during the check is a cancellation, not a failure. Two details differ
+from core, both because the safe path is a standalone plugin: it cannot reuse
+the host's scrubbed subprocess environment, and it keeps the check's bounded
+output in memory instead of writing a log file (`logPath: ''`).
+
+`waitForInstall(requestId)` returns the active result. A non-cancellation
+failure under a request id resolves as the failed `ChangeResult`, exactly as
+it does in `plugin_manager` — both the install call and `waitForInstall` see
+it — and the request is dropped once it settles. Without a request id the
+install call keeps throwing, as the tool path always has.
+
+`cancelInstall(requestId)` stops before pnpm starts, during the GitHub check
+or while pnpm runs, restores the captured profile files, and resolves the
+install as `application: 'cancelled'`. Once the bundle is applying it returns
+`too-late`.
 
 ## Configuration
 
@@ -82,10 +107,12 @@ In the profile patch:
     runScripts: false        # true passes pnpm's allow-all switch; approved builds run regardless
     installTimeoutMs: 240000
     activationTimeoutMs: 120000
+    githubConnectionTimeoutMs: 5000   # pre-install GitHub check; only a network failure or this deadline stops an install
 ```
 
 `allowedRoots` defaults to `$HOME`; narrow it to the directory your artifacts
-live in.
+live in. `githubConnectionTimeoutMs` below 1000 falls back to the default, as
+core's own schema requires at least 1000 ms.
 
 ## The sidebar entry
 
