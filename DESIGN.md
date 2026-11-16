@@ -66,7 +66,7 @@ current path does not create it.
 
 ## Panel
 
-Read-only rows: `Awaiting activation`, `Live`, `Installed (disabled)`, or the
+Read-only rows: `Pending`, `Installed`, `Installed (disabled)`, or the
 verification/version error in red. No buttons, no POST routes. SSE refreshes the list after an activation.
 
 ## Safety properties

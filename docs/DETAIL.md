@@ -27,7 +27,8 @@ Same grammar as `plugin_manager install_bundle`; `link:`, `portal:` and
 Display-only rows:
 
 - `Installed (disabled)` — package written without a bundle row.
-- `Awaiting activation` — profile written; recomposition not confirmed.
+- `Pending` — profile written; recomposition not confirmed.
+- `Installed` — recomposition confirmed.
 - `Live` — loaded modules are fresh.
 - red error — `failed` or version-mismatch `stale`.
 
