@@ -155,9 +155,10 @@ test('removal drops installed and live records whose bundle is gone', async (t) 
     entries: [
       { ...queued, id: 'live', state: 'live', appliedAt: new Date().toISOString(), package: { name: 'dsh-queue-demo', version: '1.0.0' } },
       { ...queued, id: 'installed', state: 'installed', appliedAt: new Date().toISOString(), package: { name: 'dsh-queue-demo', version: '1.0.0' } },
+      { ...queued, id: 'legacy', state: 'pending', package: { name: 'dsh-queue-demo', version: '1.0.0' } },
     ],
   }))
   const result = await dropRemoved(profile, [])
-  assert.deepEqual(result.dropped.map((entry) => entry.id).sort(), ['installed', 'live'])
+  assert.deepEqual(result.dropped.map((entry) => entry.id).sort(), ['installed', 'legacy', 'live'])
   assert.deepEqual((await readStore(profile)).entries, [])
 })
