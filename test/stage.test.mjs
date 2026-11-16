@@ -133,7 +133,7 @@ test('install without selection defers the bundle row until select', async (t) =
   const { profile, dir } = await makeProfile(t, pmDir)
   const bundle = await makeBundle(t)
   const result = await install(profile, { target: bundle }, { allowedRoots: [os.tmpdir()], select: false })
-  assert.equal(result.state, 'installed')
+  assert.equal(result.state, 'selecting')
   const before = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
   assert.equal(before.dependencies['dsh-apply-demo'], `file:${bundle}`)
   assert.ok(!before.dsh.profile.bundles.includes('dsh-apply-demo'))

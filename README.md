@@ -21,9 +21,8 @@ This is not a separate install tool any more. Agents keep calling
 4. After the recomposition, the panel promotes entries to **Live** when HMR
    reports their loaded modules fresh. A patch-only bundle such as
    `@morlay/sandbox-profile` is confirmed through its dependency modules.
-5. The next start verifies and commits staged/live entries. `installed` entries
-   are intentionally left unselected; failure stays visible; a moved installed
-   version becomes `stale`.
+5. The next start verifies pending entries. A confirmed install is removed from
+the panel; failure stays visible; a moved installed version becomes `stale`.
 
 Legacy queued records are dropped at startup; the current path does not queue.
 The panel has no buttons.
@@ -65,8 +64,8 @@ live in.
 
 ## The sidebar entry
 
-A **Pending installs** row carries a dot while anything is pending, installed
-but disabled, failed or stale. The panel is display-only.
+A **Pending installs** row carries a dot only while something is pending, failed
+or stale. The panel is display-only.
 
 - `pending` — **Queued**; legacy record, nothing written.
 - `restart-required` — **Staged**; the profile is written and the recomposition
