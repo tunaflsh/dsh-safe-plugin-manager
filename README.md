@@ -171,9 +171,9 @@ Restart DSH and refresh the page for the sidebar row.
 - Updating a package installed as `link:` or `portal:` is allowed; the link
   stays a link to mutable host code. Prefer a packed tarball for a bundle that
   replaces a provider.
-- A repacked artifact with an unchanged version and path is re-installed
-  (`--force`), so a same-version rebuild is picked up; ordinary updates skip the
-  force.
+- A repacked local tarball with an unchanged path is removed and re-added, so
+  pnpm rehashes the new contents; a local directory re-pack uses `--force`.
+  Ordinary updates skip both.
 - A legacy queued record is inert; the current path does not create new ones.
 - Install scripts follow pnpm 11's `allowBuilds` policy: an unapproved script
   makes the install fail and is reported in `pendingBuilds`; approve it with
