@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile, cp } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -11,29 +13,47 @@ function fakePackageManager(dir) {
   const script = path.join(dir, 'fake-pm.mjs')
   return writeFile(
     script,
-    `import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
+    `import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import os from 'node:os'
 import path from 'node:path'
 const args = process.argv.slice(2)
+const profile = process.cwd()
+await writeFile(path.join(profile, 'pm-calls.jsonl'), JSON.stringify(args) + '\\n', { flag: 'a' })
 const add = args.indexOf('add')
+const remove = args.indexOf('remove')
+const pkgPath = path.join(profile, 'package.json')
+const pkg = JSON.parse(await readFile(pkgPath, 'utf8'))
+pkg.dependencies = pkg.dependencies ?? {}
+if (remove >= 0) {
+  const name = args[remove + 1]
+  delete pkg.dependencies[name]
+  await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\\n')
+  await rm(path.join(profile, 'node_modules', name), { recursive: true, force: true })
+  process.exit(0)
+}
 if (add < 0) process.exit(0)
 const spec = args[add + 1]
 const local = /^(?:file|link|portal):/.test(spec)
 const source = spec.replace(/^(?:file|link|portal):/, '')
+let packageDir = source
+if (local && /\\.(?:tgz|tar\\.gz)$/i.test(source)) {
+  packageDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-fake-tar-'))
+  await promisify(execFile)('tar', ['-xzf', source, '-C', packageDir])
+  packageDir = path.join(packageDir, 'package')
+}
 const manifest = local
-  ? JSON.parse(await readFile(path.join(source, 'package.json'), 'utf8'))
+  ? JSON.parse(await readFile(path.join(packageDir, 'package.json'), 'utf8'))
   : { name: 'registry-demo', version: '1.0.0' }
-const profile = process.cwd()
 await writeFile(path.join(profile, 'pm-argv.json'), JSON.stringify(args))
-const pkgPath = path.join(profile, 'package.json')
-const pkg = JSON.parse(await readFile(pkgPath, 'utf8'))
-pkg.dependencies = pkg.dependencies ?? {}
 pkg.dependencies[manifest.name] = spec
 if (process.env.FAKE_EXTRA_DEP) pkg.dependencies[process.env.FAKE_EXTRA_DEP] = '1.0.0'
 await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\\n')
 if (local) {
   const dest = path.join(profile, 'node_modules', manifest.name)
   await mkdir(dest, { recursive: true })
-  await cp(source, dest, { recursive: true })
+  await cp(packageDir, dest, { recursive: true })
 }
 `,
   ).then(() => script)
@@ -87,7 +107,7 @@ test('stage writes the dependency and the bundle row, and marks the entry restar
 test('staging the same target again takes the re-pack path', async (t) => {
   const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-pm-'))
   t.after(() => rm(pmDir, { recursive: true, force: true }))
-  const { profile } = await makeProfile(t, pmDir)
+  const { profile, dir } = await makeProfile(t, pmDir)
   const bundle = await makeBundle(t)
   await queue(profile, { target: bundle }, { allowedRoots: [os.tmpdir()] })
   await stage(profile, {})
@@ -181,6 +201,29 @@ test('expected rejects an extra direct dependency and rolls the profile back', a
   )
   assert.equal(await readFile(path.join(dir, 'package.json'), 'utf8'), before)
   assert.deepEqual((await readStore(profile)).entries, [])
+})
+
+test('a same-path tarball re-pack removes the old copy before adding the new one', async (t) => {
+  const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-pm-'))
+  t.after(() => rm(pmDir, { recursive: true, force: true }))
+  const { profile, dir } = await makeProfile(t, pmDir)
+  const bundle = await makeBundle(t)
+  const tarball = path.join(pmDir, 'dsh-apply-demo-1.0.0.tgz')
+  const tar = promisify(execFile)
+  const pack = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-pack-'))
+  t.after(() => rm(pack, { recursive: true, force: true }))
+  await cp(bundle, path.join(pack, 'package'), { recursive: true })
+  await tar('tar', ['-czf', tarball, '-C', pack, 'package'])
+  await install(profile, { target: tarball }, { allowedRoots: [os.tmpdir()], select: false, expected: { name: 'dsh-apply-demo', version: '1.0.0' } })
+  await writeFile(path.join(bundle, 'index.js'), 'export const MARKER = "new"\n')
+  await cp(bundle, path.join(pack, 'package'), { recursive: true })
+  await tar('tar', ['-czf', tarball, '-C', pack, 'package'])
+  await install(profile, { target: tarball }, { allowedRoots: [os.tmpdir()], select: false, expected: { name: 'dsh-apply-demo', version: '1.0.0' } })
+  assert.match(await readFile(path.join(dir, 'node_modules', 'dsh-apply-demo', 'index.js'), 'utf8'), /MARKER = "new"/)
+  const calls = (await readFile(path.join(dir, 'pm-calls.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line))
+  const lastRemove = calls.findLastIndex((args) => args.includes('remove'))
+  const lastAdd = calls.findLastIndex((args) => args.includes('add'))
+  assert.ok(lastRemove >= 0 && lastRemove < lastAdd, JSON.stringify(calls))
 })
 
 test('force is not added for a registry target', async (t) => {
