@@ -429,6 +429,8 @@ export function apply(ctx, rawConfig) {
       let disposed = false
       /** Serialize every mutation from call entry through activation scheduling. */
       const mutationScope = new AsyncLocalStorage()
+      /** True inside a core updateBundle call, whose remove step must not reload the client. */
+      const updateScope = new AsyncLocalStorage()
       const serialize = (task) => {
         if (mutationScope.getStore() === true) return task()
         const run = tail.then(() => mutationScope.run(true, task), () => mutationScope.run(true, task))
@@ -891,6 +893,13 @@ export function apply(ctx, rawConfig) {
       wrappers.removeBundle = (...args) => serialize(async () => {
         if (disposed) throw new Error('the safe plugin manager is disposed')
         await waitForActivation()
+        /* Core updateBundle removes the old version before installing the new
+         * one. That removal reloads the client that issued the update RPC, so
+         * the install never starts. Leave the old version in place; the new
+         * install replaces it and activation reloads once. */
+        if (updateScope.getStore() === true) {
+          return { stage: 'remove', target: String(args[0] ?? ''), application: 'applied', changed: false, warnings: [] }
+        }
         const result = await previous.removeBundle.apply(raw, args)
         try {
           const bundles = await raw.listBundles()
@@ -922,7 +931,7 @@ export function apply(ctx, rawConfig) {
         wrappers.updateBundle = (...args) => serialize(async () => {
           if (disposed) throw new Error('the safe plugin manager is disposed')
           await waitForActivation()
-          return previous.updateBundle.apply(raw, args)
+          return updateScope.run(true, () => previous.updateBundle.apply(raw, args))
         })
       }
       for (const name of names) {

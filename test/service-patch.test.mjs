@@ -73,9 +73,10 @@ test('apply patches installBundle through a traceable proxy and restores it', as
   await writeFile(path.join(bundle2, 'cordis.patch.yml'), '[]\n')
   const pm = await fakePackageManager(dir)
 
+  let removeCalls = 0
   const raw = {
     installBundle() { return { original: true } },
-    removeBundle() { return { removed: true } },
+    removeBundle() { removeCalls += 1; return { removed: true } },
     setBundleEnabled() { return { enabled: true } },
     setPluginEnabled() { return { enabled: true } },
     setVersionExemption() { return { ok: true } },
@@ -120,6 +121,7 @@ test('apply patches installBundle through a traceable proxy and restores it', as
   assert.deepEqual(await manager.setVersionExemption('x', '1', true), { ok: true })
   const updated = await manager.updateBundle('dsh-service-demo', '2.0.0')
   assert.equal(updated.application, 'applied')
+  assert.equal(removeCalls, 0)
   await new Promise((resolve) => setTimeout(resolve, 200))
   const afterUpdate = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
   assert.ok(afterUpdate.dsh.profile.bundles.includes('dsh-service-demo2'))
@@ -134,9 +136,10 @@ test('two patch layers restore correctly when the lower layer unloads first', as
     name: 'profile', private: true, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base'] } }, dependencies: {},
   }))
   const pm = await fakePackageManager(dir)
+  let removeCalls = 0
   const raw = {
     installBundle() { return { original: true } },
-    removeBundle() { return { removed: true } },
+    removeBundle() { removeCalls += 1; return { removed: true } },
     setBundleEnabled() { return { enabled: true } },
     setPluginEnabled() { return { enabled: true } },
     setVersionExemption() { return { ok: true } },
