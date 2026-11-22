@@ -17,7 +17,9 @@ This is not a separate install tool any more. Agents keep calling
    provider swap cannot deadlock against the install call.
 3. Mutating `plugin_manager` calls (`install_bundle`, `remove_bundle`,
    `set_bundle`, `set_plugin`, `set_version_exemption`, `updateBundle`) are
-   serialized behind that activation.
+   serialized behind that activation. An update installs the new version over
+   the old one instead of removing it first: removing a client plugin reloads
+   the page that issued the update before its install starts.
 4. After the recomposition, HMR freshness confirms the install — directly or,
    for a patch-only bundle such as `@morlay/sandbox-profile`, through its
    dependency modules. A confirmed install is removed from the panel.
