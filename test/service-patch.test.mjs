@@ -82,7 +82,7 @@ test('apply patches installBundle through a traceable proxy and restores it', as
     setVersionExemption() { return { ok: true } },
     updateBundle: async function () {
       await this.removeBundle('dsh-service-demo')
-      return this.installBundle(`file:${bundle2}`)
+      return this.installBundle(`file:${bundle2}`, { requestId: 'update-1' })
     },
     listBundles: async () => [],
   }

@@ -846,8 +846,12 @@ export function apply(ctx, rawConfig) {
         /* Take the queue position before entering it, so a stop while earlier
          * mutations run starts no stage and settles promptly. */
         const task = (async () => {
-          await Promise.race([tail.catch(() => undefined), abortPromise(control.abort.signal)])
-          if (control.abort.signal.aborted) return finishCancelled()
+          /* A nested install from updateBundle is already on the queue; waiting
+           * on `tail` there would wait for the update that is awaiting it. */
+          if (mutationScope.getStore() !== true) {
+            await Promise.race([tail.catch(() => undefined), abortPromise(control.abort.signal)])
+            if (control.abort.signal.aborted) return finishCancelled()
+          }
           return body()
         })()
         controls.set(requestId, control)
