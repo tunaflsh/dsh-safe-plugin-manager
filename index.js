@@ -796,7 +796,7 @@ export function apply(ctx, rawConfig) {
             return finishCancelled()
           }
           try {
-            await clearFailures(profile, result.package?.name)
+            await clearFailures(profile, result.package?.name, spec)
           } catch {
             /* a stale failed row is cosmetic */
           }

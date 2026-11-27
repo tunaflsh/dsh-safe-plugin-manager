@@ -196,3 +196,33 @@ test('a failed attempt is visible and cleared by a successful retry', async (t) 
   await clearFailures(profile, 'dsh-queue-demo')
   assert.deepEqual((await readStore(profile)).entries, [])
 })
+
+test('a failed Git record with no package name is dropped at startup', async (t) => {
+  const { profile, dir } = await makeProfile(t)
+  const entry = (await queue(profile, { target: await makeBundle(t) }, { allowedRoots: [os.tmpdir()] }))
+  await writeFile(path.join(dir, '.safe-install', 'pending.json'), JSON.stringify({
+    schema: 3,
+    entries: [{
+      ...entry,
+      id: 'failed-git',
+      state: 'failed',
+      package: undefined,
+      target: { kind: 'git', spec: 'https://github.com/example/plugin' },
+      verification: { state: 'failed', problems: [] },
+    }],
+  }))
+  const result = await dropRemoved(profile, [])
+  assert.deepEqual(result.dropped.map((item) => item.id), ['failed-git'])
+  assert.deepEqual((await readStore(profile)).entries, [])
+})
+
+test('a successful retry clears a failed record for the same target', async (t) => {
+  const { profile, dir } = await makeProfile(t)
+  const entry = await queue(profile, { target: await makeBundle(t) }, { allowedRoots: [os.tmpdir()] })
+  await writeFile(path.join(dir, '.safe-install', 'pending.json'), JSON.stringify({
+    schema: 3,
+    entries: [{ ...entry, id: 'failed-target', state: 'failed', package: undefined, target: { kind: 'git', spec: 'https://github.com/example/plugin' } }],
+  }))
+  await clearFailures(profile, undefined, 'https://github.com/example/plugin')
+  assert.deepEqual((await readStore(profile)).entries, [])
+})
