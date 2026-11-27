@@ -161,7 +161,7 @@ profile’s mutating manager calls stay closed until DSH restarts.
 ```sh
 dsh plugin --profile <name> add file:/path/to/dsh-safe-plugin-manager
 # or pack it first:
-pnpm pack && dsh plugin --profile <name> add file:/path/to/dsh-safe-plugin-manager-0.1.0.tgz
+pnpm pack && dsh plugin --profile <name> add file:/path/to/dsh-safe-plugin-manager-0.1.1.tgz
 ```
 
 Restart DSH and refresh the page for the sidebar row.

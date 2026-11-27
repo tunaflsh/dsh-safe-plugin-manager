@@ -1,6 +1,6 @@
 {
   "name": "dsh-safe-plugin-manager",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Patches plugin_manager install_bundle to stage without a mid-call recomposition and shows read-only install status.",
   "type": "module",
