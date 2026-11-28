@@ -202,3 +202,18 @@ test('commit mode removes a confirmed entry instead of keeping it live', async (
   assert.equal(results[0].state, 'verified')
   assert.deepEqual(await queue(profile), [])
 })
+
+test('a startup verification re-checks a failed entry and commits it when fixed', async (t) => {
+  const { profile, dir } = await makeProfile(t)
+  await addInstalledPackage(dir, NAME, VERSION)
+  const failed = { ...entryFor('entry-failed', NAME, VERSION), state: 'failed' }
+  await setQueue(profile, [failed])
+  const { results } = await verify(profile, {
+    bundles: running,
+    startedBundles: [NAME],
+    requireStarted: true,
+    since: Date.now() + 1,
+  })
+  assert.equal(results[0].state, 'verified')
+  assert.deepEqual(await queue(profile), [])
+})
