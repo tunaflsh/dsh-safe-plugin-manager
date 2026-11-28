@@ -269,7 +269,11 @@ export function apply(ctx, rawConfig) {
       ) return false
       const snapshot = await status(profile)
       const confirmed = confirmedLiveEntryIds(hmr, profile.dir, snapshot.entries)
-      if (confirmed.length === 0) return false
+      const failed = snapshot.entries
+        .filter((entry) => entry.state === 'failed' || entry.state === 'stale')
+        .map((entry) => entry.id)
+      const targets = [...new Set([...confirmed, ...failed])]
+      if (targets.length === 0) return false
       const bundles = await manager.listBundles()
       if (!Array.isArray(bundles)) return false
       const { results } = await verify(profile, {
@@ -279,7 +283,7 @@ export function apply(ctx, rawConfig) {
         /* A `since` just after now admits every existing entry under the
          * `appliedAt < since` rule, including ones installed after this start. */
         since: Date.now() + 1,
-        only: confirmed,
+        only: targets,
         actor: { source: 'live' },
         commit: true,
         /* A status read must not block behind an activation holding the profile lock. */

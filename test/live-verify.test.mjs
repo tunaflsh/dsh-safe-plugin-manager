@@ -217,3 +217,19 @@ test('a startup verification re-checks a failed entry and commits it when fixed'
   assert.equal(results[0].state, 'verified')
   assert.deepEqual(await queue(profile), [])
 })
+
+test('a healthy failed entry is committed by the live recheck', async (t) => {
+  const { profile, dir } = await makeProfile(t)
+  await addInstalledPackage(dir, NAME, VERSION)
+  await setQueue(profile, [{ ...entryFor('entry-failed-live', NAME, VERSION), state: 'failed' }])
+  const { results } = await verify(profile, {
+    bundles: running,
+    startedBundles: [],
+    requireStarted: false,
+    since: Date.now() + 1,
+    only: ['entry-failed-live'],
+    commit: true,
+  })
+  assert.equal(results[0].state, 'verified')
+  assert.deepEqual(await queue(profile), [])
+})
