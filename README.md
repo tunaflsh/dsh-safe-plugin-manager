@@ -86,6 +86,10 @@ If the host module cannot be resolved, the check is skipped and the successful
 change reports a warning instead: the safe path never invents a stricter
 policy than the app it runs in.
 
+A bundle whose `dsh.bundle.platforms` declaration excludes this host fails with
+core's `unsupported-platform` code and carries the declared `platforms`; a
+malformed declaration stays an operation error.
+
 ### Progress and cancellation
 
 When the caller supplies `requestId`, the patched install emits

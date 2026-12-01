@@ -215,3 +215,52 @@ test('cleanup does not clobber an external writer', async (t) => {
   for (const dispose of disposers.reverse()) dispose?.()
   assert.equal(raw.installBundle, external)
 })
+
+test('an unsupported platform is reported with the declared platforms', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-service-platform-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await writeFile(path.join(dir, 'package.json'), JSON.stringify({
+    name: 'profile', private: true, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base'] } }, dependencies: {},
+  }))
+  const bundle = path.join(dir, 'bundle-platform')
+  await mkdir(bundle)
+  await writeFile(path.join(bundle, 'package.json'), JSON.stringify({
+    name: 'dsh-platform-demo', version: '1.0.0', exports: './index.js',
+    dsh: { bundle: { patch: './cordis.patch.yml', platforms: ['darwin'] } },
+  }))
+  await writeFile(path.join(bundle, 'index.js'), 'export {}\n')
+  await writeFile(path.join(bundle, 'cordis.patch.yml'), '[]\n')
+  const pm = await fakePackageManager(dir)
+  const raw = {
+    installBundle() { return { original: true } },
+    removeBundle() { return {} },
+    setBundleEnabled() { return {} },
+    setPluginEnabled() { return {} },
+    setVersionExemption() { return {} },
+    updateBundle() { return {} },
+    listBundles: async () => [],
+  }
+  const manager = traceable(raw)
+  const disposers = []
+  const managerCtx = {
+    pluginManager: manager,
+    logger: { warn() {} },
+    effect(fn) { const dispose = fn(); disposers.push(dispose); return dispose },
+  }
+  const ctx = {
+    profileContext: { dir, name: 'profile', packageManager: pm },
+    inject(names, callback) { if (names.includes('pluginManager')) return callback(managerCtx); return undefined },
+    get(name) { return name === 'pluginManager' ? manager : undefined },
+    emit() {},
+    logger: { warn() {} },
+  }
+  apply(ctx, { allowedRoots: [os.tmpdir()] })
+  const result = await manager.installBundle(`file:${bundle}`)
+  assert.equal(result.application, 'failed')
+  assert.equal(result.error?.code, 'unsupported-platform')
+  assert.deepEqual(result.error?.platforms, ['darwin'])
+  /* The failed stage restores the profile files it captured. */
+  const manifest = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
+  assert.equal(manifest.dependencies?.['dsh-platform-demo'], undefined)
+  for (const dispose of disposers.reverse()) dispose?.()
+})
