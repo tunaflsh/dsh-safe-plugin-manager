@@ -87,10 +87,16 @@ test('mode follows the ordered bundle list', () => {
 })
 
 test('platform declarations reject native mismatch and admit wsl only on wsl', async () => {
-  const { platformProblem } = await import('../lib/spec.js')
+  const { platformProblem, platformRefusal } = await import('../lib/spec.js')
   assert.equal(platformProblem(['linux'], 'linux', false), undefined)
   assert.match(platformProblem(['darwin'], 'linux', false), /this host is linux/)
   assert.match(platformProblem(['wsl'], 'linux', false), /this host is linux/)
   assert.equal(platformProblem(['wsl'], 'linux', true), undefined)
   assert.match(platformProblem(['nope'], 'linux', true), /nonempty list/)
+  /* A valid declaration that excludes the host names the platforms core
+   * reports with `unsupported-platform`; a malformed one stays a plain problem. */
+  assert.deepEqual(platformRefusal(['darwin'], 'linux', false)?.platforms, ['darwin'])
+  assert.deepEqual(platformRefusal(['wsl'], 'linux', false)?.platforms, ['wsl'])
+  assert.equal(platformRefusal(['linux'], 'linux', false), undefined)
+  assert.equal(platformRefusal(['nope'], 'linux', true)?.platforms, undefined)
 })

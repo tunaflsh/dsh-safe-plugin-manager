@@ -744,6 +744,17 @@ export function apply(ctx, rawConfig) {
                 },
               })
             }
+            /* The host's `dsh.bundle.platforms` refusal. Core carries the
+             * declared platforms on the error; mirror that shape. */
+            if (error?.code === 'unsupported-platform') {
+              return failed({
+                error: {
+                  code: 'unsupported-platform',
+                  diagnostic: String(error?.message ?? error),
+                  ...(Array.isArray(error.platforms) ? { platforms: error.platforms } : {}),
+                },
+              })
+            }
             if (Array.isArray(error?.pendingBuilds)) {
               const output = typeof error.output === 'string' ? error.output : ''
               try {
