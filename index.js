@@ -10,8 +10,9 @@ import { AsyncLocalStorage } from 'node:async_hooks'
  */
 
 import { randomUUID } from 'node:crypto'
-import { readFileSync, realpathSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
 
 import {
@@ -117,8 +118,107 @@ async function pendingLoaderTasks(ctx) {
   }
 }
 
-/** Entry ids whose loaded module under the profile matches the file on disk. */
-export function confirmedLiveEntryIds(hmr, profileDir, entries) {
+/**
+ * Directories whose loaded modules HMR compares: the profile and the targets
+ * of its linked packages. Mirrors HMR's own `profileRoots`.
+ * @param {string} dir Real profile directory.
+ * @returns {string[]} Real directory spellings with a trailing separator.
+ */
+function profileRoots(dir) {
+  const targets = [dir]
+  const modules = path.join(dir, 'node_modules')
+  let names = []
+  try {
+    names = readdirSync(modules)
+  } catch {
+    /* a profile without node_modules has only its own root */
+  }
+  for (const name of names) {
+    let candidates
+    if (name.startsWith('@')) {
+      try {
+        candidates = readdirSync(path.join(modules, name)).map((child) => path.join(modules, name, child))
+      } catch {
+        candidates = []
+      }
+    } else {
+      candidates = [path.join(modules, name)]
+    }
+    for (const candidate of candidates) {
+      try {
+        if (lstatSync(candidate).isSymbolicLink() && existsSync(candidate)) targets.push(candidate)
+      } catch {
+        /* an unreadable entry is not a root */
+      }
+    }
+  }
+  const roots = []
+  for (const target of targets) {
+    try {
+      roots.push(realpathSync(target) + path.sep)
+    } catch {
+      /* a missing root adds nothing */
+    }
+    roots.push(target + path.sep)
+  }
+  return [...new Set(roots)]
+}
+
+/**
+ * Resolve one Loader entry's module the way the Loader would. The Loader's
+ * internal resolver applies the ESM conditions; require resolution is the
+ * fallback when that internal is unavailable.
+ */
+function resolveModuleUrl(specifier, parent, loader) {
+  const internal = loader?.internal
+  if (internal?.version === 'v2' && typeof internal.resolveSync === 'function') {
+    try {
+      const resolved = internal.resolveSync(parent, { specifier, attributes: {} })
+      if (typeof resolved?.url === 'string') return resolved.url
+    } catch {
+      /* fall back to require resolution */
+    }
+  }
+  try {
+    return pathToFileURL(createRequire(parent).resolve(specifier)).href
+  } catch {
+    return undefined
+  }
+}
+
+/** The bare package name of a row module specifier or subpath. */
+function packageNameOf(specifier) {
+  return specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0]
+}
+
+/** A URL's real file path, or the path it spells when it cannot be resolved. */
+function fileOfUrl(url) {
+  try {
+    return url.startsWith('file:') ? realpathSync(fileURLToPath(url)) : realpathSync(url)
+  } catch {
+    try {
+      return url.startsWith('file:') ? fileURLToPath(url) : url
+    } catch {
+      return undefined
+    }
+  }
+}
+
+/**
+ * Entry ids whose loaded modules match the files on disk.
+ *
+ * With live Loader and bundle records, a bundle's active row entries decide:
+ * only the module each row actually loads is compared, so an unrelated stale
+ * module under the same package cannot keep a reloaded bundle pending. Without
+ * those records, the installed package files and the patch's provider rows are
+ * used instead.
+ * @param {object} hmr HMR service (`profileModules`, `files.compare`).
+ * @param {string} profileDir Profile directory.
+ * @param {object[]} entries Safe-install records.
+ * @param {{bundles?: object[], loaderEntries?: object[], loader?: object, resolve?: (specifier: string, parent: string) => string | undefined}} [live]
+ * @returns {string[]} Confirmed entry ids.
+ */
+export function confirmedLiveEntryIds(hmr, profileDir, entries, live = {}) {
   if (typeof hmr?.profileModules !== 'function' || typeof hmr.files?.compare !== 'function') return []
   let root = profileDir
   try {
@@ -127,19 +227,10 @@ export function confirmedLiveEntryIds(hmr, profileDir, entries) {
     /* a legacy path may not resolve; fall back to the supplied root */
   }
   const loaded = hmr
-    .profileModules([root])
-    .map((url) => ({ url, file: (() => {
-      try {
-        return url.startsWith('file:') ? realpathSync(fileURLToPath(url)) : realpathSync(url)
-      } catch {
-        try {
-          return url.startsWith('file:') ? fileURLToPath(url) : url
-        } catch {
-          return undefined
-        }
-      }
-    })() }))
+    .profileModules(profileRoots(root))
+    .map((url) => ({ url, file: fileOfUrl(url) }))
     .filter((item) => item.file !== undefined)
+  const loadedByFile = new Map(loaded.map((item) => [item.file, item.url]))
   const dirOf = (name) => {
     const dir = path.join(root, 'node_modules', name)
     try {
@@ -199,20 +290,71 @@ export function confirmedLiveEntryIds(hmr, profileDir, entries) {
       return []
     }
   }
+  const loaderEntries = Array.isArray(live.loaderEntries) ? live.loaderEntries : []
+  const loaderById = new Map()
+  for (const entry of loaderEntries) {
+    try {
+      if (typeof entry?.id === 'string') loaderById.set(entry.id, entry)
+    } catch {
+      /* an unreadable entry contributes no module */
+    }
+  }
+  const resolve = typeof live.resolve === 'function'
+    ? live.resolve
+    : (specifier, parent) => resolveModuleUrl(specifier, parent, live.loader)
+  /** The host-loaded module URLs of a bundle's active rows, when they can be read. */
+  const rowUrlsOf = (name) => {
+    const bundle = Array.isArray(live.bundles) ? live.bundles.find((item) => item?.name === name) : undefined
+    if (bundle === undefined || !Array.isArray(bundle.rows) || loaderById.size === 0) return undefined
+    const urls = []
+    for (const row of bundle.rows) {
+      const entry = typeof row?.entryId === 'string' ? loaderById.get(row.entryId) : undefined
+      if (entry === undefined) continue
+      let specifier
+      let parent
+      try {
+        specifier = entry.options?.name
+        parent = entry.parent?.tree?.ctx?.baseUrl
+      } catch {
+        continue
+      }
+      if (typeof specifier !== 'string' || specifier === '' || specifier.startsWith('cordis:') || typeof parent !== 'string') continue
+      let url
+      try {
+        url = resolve(specifier, parent)
+      } catch {
+        url = undefined
+      }
+      if (typeof url !== 'string') continue
+      const file = fileOfUrl(url)
+      /* Resolution may spell a linked package through its symlink while HMR
+       * loaded it through the target's real path. Compare the real files. */
+      if (file !== undefined && loadedByFile.has(file)) urls.push(loadedByFile.get(file))
+    }
+    return urls.length > 0 ? [...new Set(urls)] : undefined
+  }
   const ids = []
   for (const entry of entries) {
     if (entry.state !== 'restart-required' || typeof entry.package?.name !== 'string') continue
     const name = entry.package.name
+    /* A bundle's own rows are the code it installs. When those rows resolve to
+     * host-loaded modules, compare those modules and nothing else. */
+    const rowUrls = rowUrlsOf(name)
+    if (rowUrls !== undefined) {
+      if (isFresh(rowUrls)) ids.push(entry.id)
+      continue
+    }
     const manifest = manifestOf(name)
     const own = urlsUnder(name)
     const ownFresh = isFresh(own)
     const declared = declaredDependencies(name)
     const names = providerNames(name)
-    const providers = names.filter((provider) => declared.includes(provider))
+    const providers = [...new Set(names.map(packageNameOf).filter((provider) => declared.includes(provider)))]
     /* Code-bearing means the patch names the bundle itself, or the bundle has
      * an entry but its patch names no providers (a parse failure is treated
-     * conservatively as code-bearing). */
-    const codeBearing = names.includes(name) || (names.length === 0 && (manifest?.exports !== undefined || own.length > 0))
+     * conservatively as code-bearing). A row may name a subpath of the bundle. */
+    const codeBearing = names.some((provider) => provider === name || provider.startsWith(`${name}/`))
+      || (names.length === 0 && (manifest?.exports !== undefined || own.length > 0))
     const providersFresh = providers.length > 0 && providers.every((provider) => isFresh(urlsUnder(provider)))
     if (codeBearing) {
       if (ownFresh && (providers.length === 0 || providersFresh)) ids.push(entry.id)
@@ -268,14 +410,25 @@ export function apply(ctx, rawConfig) {
         typeof hmr.files?.compare !== 'function'
       ) return false
       const snapshot = await status(profile)
-      const confirmed = confirmedLiveEntryIds(hmr, profile.dir, snapshot.entries)
+      const bundles = await manager.listBundles()
+      if (!Array.isArray(bundles)) return false
+      let loaderEntries = []
+      try {
+        loaderEntries = typeof ctx.loader?.entries === 'function' ? [...ctx.loader.entries()] : []
+      } catch {
+        /* a Loader with unreadable entries falls back to package files */
+      }
+      const confirmed = confirmedLiveEntryIds(
+        hmr,
+        profile.dir,
+        snapshot.entries,
+        { bundles, loaderEntries, loader: ctx.loader },
+      )
       const failed = snapshot.entries
         .filter((entry) => entry.state === 'failed' || entry.state === 'stale')
         .map((entry) => entry.id)
       const targets = [...new Set([...confirmed, ...failed])]
       if (targets.length === 0) return false
-      const bundles = await manager.listBundles()
-      if (!Array.isArray(bundles)) return false
       const { results } = await verify(profile, {
         bundles,
         startedBundles: [],

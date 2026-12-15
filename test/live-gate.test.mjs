@@ -143,3 +143,163 @@ test('host peer dependencies are not required for a patch-only fallback', async 
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('a linked package target is compared like the profile directory', async () => {
+  const { mkdtemp, mkdir, symlink, writeFile, rm } = await import('node:fs/promises')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { fileURLToPath, pathToFileURL } = await import('node:url')
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-live-link-'))
+  const target = await mkdtemp(path.join(os.tmpdir(), 'dsh-live-target-'))
+  try {
+    await mkdir(path.join(dir, 'node_modules'), { recursive: true })
+    await writeFile(path.join(target, 'package.json'), JSON.stringify({
+      name: 'linked-bundle', version: '1.0.0', exports: './index.js',
+    }))
+    await writeFile(path.join(target, 'index.js'), 'export {}\n')
+    await symlink(target, path.join(dir, 'node_modules', 'linked-bundle'), 'dir')
+    const url = pathToFileURL(path.join(target, 'index.js')).href
+    /* Like HMR, only URLs below the offered roots are returned. */
+    const rooted = {
+      profileModules: (roots) => [url].filter((loaded) => {
+        const file = fileURLToPath(loaded)
+        return roots.some((root) => file.startsWith(root))
+      }),
+      files: { compare: () => ({ stale: new Set() }) },
+    }
+    const entry = { id: 'linked', state: 'restart-required', package: { name: 'linked-bundle' } }
+    assert.deepEqual(confirmedLiveEntryIds(rooted, dir, [entry]), ['linked'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+    await rm(target, { recursive: true, force: true })
+  }
+})
+
+test('a row naming a subpath of the bundle is the bundle own code', async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-live-subpath-'))
+  try {
+    const bundleDir = path.join(dir, 'node_modules', 'self-bundle')
+    await mkdir(path.join(bundleDir, 'capability'), { recursive: true })
+    await writeFile(path.join(bundleDir, 'package.json'), JSON.stringify({
+      name: 'self-bundle',
+      exports: { './capability': './capability/index.mjs' },
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }))
+    await writeFile(path.join(bundleDir, 'cordis.patch.yml'), '- insert:\n    - id: x\n      name: self-bundle/capability\n')
+    const url = `file://${path.join(bundleDir, 'capability', 'index.mjs')}`
+    const entry = { id: 'subpath', state: 'restart-required', package: { name: 'self-bundle' } }
+    assert.deepEqual(confirmedLiveEntryIds(hmr([url]), dir, [entry]), ['subpath'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('bundle row entry modules decide freshness, not unrelated package files', async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-live-row-'))
+  try {
+    const bundleDir = path.join(dir, 'node_modules', 'row-bundle')
+    await mkdir(bundleDir, { recursive: true })
+    await writeFile(path.join(bundleDir, 'package.json'), JSON.stringify({
+      name: 'row-bundle', exports: './index.js',
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }))
+    await writeFile(path.join(bundleDir, 'cordis.patch.yml'), '- insert:\n    - id: self\n      name: row-bundle\n')
+    await writeFile(path.join(bundleDir, 'index.js'), 'export {}\n')
+    const entryUrl = `file://${path.join(bundleDir, 'index.js')}`
+    const staleUrl = `file://${path.join(bundleDir, 'stale.js')}`
+    /* An orphaned module under the same package is stale while the row entry
+     * HMR actually loaded is fresh. */
+    const rowHmr = {
+      profileModules: () => [entryUrl, staleUrl],
+      files: { compare: (urls) => ({ stale: new Set(urls.filter((url) => url === staleUrl)) }) },
+    }
+    const entry = { id: 'row', state: 'restart-required', package: { name: 'row-bundle' } }
+    assert.deepEqual(confirmedLiveEntryIds(rowHmr, dir, [entry]), [])
+    const context = {
+      bundles: [{ name: 'row-bundle', rows: [{ rowId: 'self', entryId: 'include:row-bundle' }] }],
+      loaderEntries: [{
+        id: 'include:row-bundle',
+        options: { name: 'row-bundle' },
+        parent: { tree: { ctx: { baseUrl: pathToFileURL(path.join(dir, 'package.json')).href } } },
+      }],
+      resolve: (specifier) => specifier === 'row-bundle' ? entryUrl : undefined,
+    }
+    assert.deepEqual(confirmedLiveEntryIds(rowHmr, dir, [entry], context), ['row'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a stale row entry module is not confirmed', async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-live-stale-row-'))
+  try {
+    const bundleDir = path.join(dir, 'node_modules', 'row-bundle')
+    await mkdir(bundleDir, { recursive: true })
+    await writeFile(path.join(bundleDir, 'package.json'), JSON.stringify({
+      name: 'row-bundle', exports: './index.js',
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }))
+    await writeFile(path.join(bundleDir, 'index.js'), 'export {}\n')
+    const entryUrl = `file://${path.join(bundleDir, 'index.js')}`
+    const rowHmr = {
+      profileModules: () => [entryUrl],
+      files: { compare: () => ({ stale: new Set([entryUrl]) }) },
+    }
+    const entry = { id: 'row', state: 'restart-required', package: { name: 'row-bundle' } }
+    const context = {
+      bundles: [{ name: 'row-bundle', rows: [{ rowId: 'self', entryId: 'include:row-bundle' }] }],
+      loaderEntries: [{
+        id: 'include:row-bundle',
+        options: { name: 'row-bundle' },
+        parent: { tree: { ctx: { baseUrl: pathToFileURL(path.join(dir, 'package.json')).href } } },
+      }],
+      resolve: () => entryUrl,
+    }
+    assert.deepEqual(confirmedLiveEntryIds(rowHmr, dir, [entry], context), [])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('row entries resolve through require when no resolver is supplied', async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-live-require-'))
+  try {
+    const bundleDir = path.join(dir, 'node_modules', 'require-bundle')
+    await mkdir(bundleDir, { recursive: true })
+    await writeFile(path.join(bundleDir, 'package.json'), JSON.stringify({
+      name: 'require-bundle', exports: './index.js',
+    }))
+    await writeFile(path.join(bundleDir, 'index.js'), 'export {}\n')
+    const entryUrl = `file://${path.join(bundleDir, 'index.js')}`
+    const rowHmr = {
+      profileModules: () => [entryUrl],
+      files: { compare: () => ({ stale: new Set() }) },
+    }
+    const entry = { id: 'require', state: 'restart-required', package: { name: 'require-bundle' } }
+    assert.deepEqual(confirmedLiveEntryIds(rowHmr, dir, [entry], {
+      bundles: [{ name: 'require-bundle', rows: [{ rowId: 'self', entryId: 'include:require-bundle' }] }],
+      loaderEntries: [{
+        id: 'include:require-bundle',
+        options: { name: 'require-bundle' },
+        parent: { tree: { ctx: { baseUrl: pathToFileURL(path.join(dir, 'package.json')).href } } },
+      }],
+    }), ['require'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
