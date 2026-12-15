@@ -116,6 +116,32 @@ test('staging the same target again takes the re-pack path', async (t) => {
   assert.equal(result.staged.length, 1)
 })
 
+test('a same-spec git reinstall finds its dependency instead of failing', async (t) => {
+  const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-pm-'))
+  t.after(() => rm(pmDir, { recursive: true, force: true }))
+  const { profile, dir } = await makeProfile(t, pmDir)
+  await writeFile(path.join(dir, 'package.json'), JSON.stringify({
+    name: 'p',
+    private: true,
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', 'registry-demo'] } },
+    dependencies: { 'registry-demo': 'github:tunaflsh/dsh-safe-plugin-manager' },
+  }))
+  const installed = path.join(dir, 'node_modules', 'registry-demo')
+  await mkdir(installed, { recursive: true })
+  await writeFile(path.join(installed, 'package.json'), JSON.stringify({
+    name: 'registry-demo',
+    version: '1.0.0',
+    exports: './index.js',
+    dsh: { bundle: { patch: './cordis.patch.yml' } },
+  }))
+  await writeFile(path.join(installed, 'index.js'), 'export {}\n')
+  await writeFile(path.join(installed, 'cordis.patch.yml'), '[]\n')
+  await queue(profile, { target: 'github:tunaflsh/dsh-safe-plugin-manager' })
+  const result = await stage(profile, {})
+  assert.equal(result.staged[0].package.name, 'registry-demo')
+  assert.equal(result.staged[0].mode, 'update')
+})
+
 test('a failed stage restores the profile and leaves the entry queued', async (t) => {
   const pmDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-apply-fail-'))
   t.after(() => rm(pmDir, { recursive: true, force: true }))
