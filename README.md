@@ -20,9 +20,11 @@ This is not a separate install tool any more. Agents keep calling
    serialized behind that activation. An update installs the new version over
    the old one instead of removing it first: removing a client plugin reloads
    the page that issued the update before its install starts.
-4. After the recomposition, HMR freshness confirms the install — directly or,
-   for a patch-only bundle such as `@morlay/sandbox-profile`, through its
-   dependency modules. A confirmed install is removed from the panel.
+4. After the recomposition, HMR freshness confirms the install: the modules its
+   active rows load (including linked package targets) are compared with disk;
+   a patch-only bundle such as `@morlay/sandbox-profile` confirms through the
+   dependency modules its rows name. A confirmed install is removed from the
+   panel.
 5. The next start verifies anything still pending. Failure stays visible; a
    moved installed version becomes `stale`.
 

@@ -42,8 +42,11 @@ There are no Agent tools and no panel actions.
    `setVersionExemption` and `updateBundle` share one mutation queue; inner
    `updateBundle` calls re-enter through AsyncLocalStorage.
 5. After reconciliation, `refreshLive()` confirms entries whose loaded modules
-   HMR reports fresh and removes the confirmed records. An activation that exceeds `activationTimeoutMs` records
-   `failed` but keeps the mutation queue closed until DSH restarts.
+   HMR reports fresh and removes the confirmed records. It compares the modules
+   the bundle's active rows load, including linked package targets; when those
+   rows cannot be resolved it falls back to the installed package files. An
+   activation that exceeds `activationTimeoutMs` records `failed` but keeps the
+   mutation queue closed until DSH restarts.
 
 A patch-only bundle such as `@morlay/sandbox-profile` has no module of its own; its
 provider code is in a dependency such as `@morlay/dsh-sandbox-local`. Confirmation

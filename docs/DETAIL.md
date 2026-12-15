@@ -13,8 +13,8 @@ recomposition are separated, and shows the result in a read-only panel.
    row, and runs `hmr.runExclusive(() => hmr.reconcileProfile())`.
 5. `remove_bundle`, `set_bundle`, `set_plugin`, `set_version_exemption` and
    `updateBundle` wait for that activation.
-6. After reconciliation, HMR-fresh entries become `live`. Patch-only bundles are
-   confirmed through their dependency modules.
+6. After reconciliation, HMR-fresh entries become `live`. Confirmation compares
+   the modules the bundle's active rows load, including linked package targets.
 7. The next start verifies and commits the entry.
 
 ## Target forms
