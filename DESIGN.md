@@ -35,7 +35,7 @@ There are no Agent tools and no panel actions.
 ## Activation
 
 1. The patched `installBundle` awaits any previous activation.
-2. It calls `install()` with `select:false`; the entry becomes `installed`.
+2. It calls `install()` with `select:false`; the entry becomes `selecting`.
 3. It schedules a task that takes the profile lock, calls `selectUnlocked()`
    (appends the row) and then `hmr.runExclusive(() => hmr.reconcileProfile())`.
 4. `installBundle`, `removeBundle`, `setBundleEnabled`, `setPluginEnabled`,

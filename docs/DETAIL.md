@@ -7,8 +7,8 @@ recomposition are separated, and shows the result in a read-only panel.
 
 1. `plugin_manager install_bundle` approves the operation as usual.
 2. The patched method waits for any previous activation.
-3. The installer runs pnpm and saves the dependency. The entry becomes
-   `installed`, without a bundle row.
+3. The installer runs pnpm and saves the dependency. The internal entry becomes
+   `selecting`, without a bundle row.
 4. The tool call returns. A host task takes the profile lock, appends the bundle
    row, and runs `hmr.runExclusive(() => hmr.reconcileProfile())`.
 5. `remove_bundle`, `set_bundle`, `set_plugin`, `set_version_exemption` and
@@ -38,5 +38,6 @@ No buttons; no POST routes.
 
 - No revert after staging.
 - `registry:` is forwarded to pnpm; `enabled: false` installs without selecting.
-- Build-script approvals are refused.
+- Build-script approvals are supported; `approvedBuilds` writes the exact
+  pending keys to the profile's `pnpm-workspace.yaml`.
 - The patch is DSH-internal and may need updating with DSH.

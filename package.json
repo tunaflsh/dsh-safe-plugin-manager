@@ -21,7 +21,7 @@
     "DESIGN.md"
   ],
   "engines": {
-    "node": ">=22.19.0"
+    "node": "^24.22.3 || >=26.13.1"
   },
   "scripts": {
     "check": "node --check index.js && node --check client.js && node --check lib/paths.js && node --check lib/spec.js && node --check lib/build-approval.js && node --check lib/compat.js && node --check lib/installer.js && node --check lib/git-check.js",
